@@ -1175,6 +1175,9 @@ class TablePlugin {
     addItem('Open link', () => {
       window.open(href, '_blank', 'noopener,noreferrer');
     });
+    addItem('Copy URI', () => this.copyUri(uri), {
+      title: 'Copy the full URI to the clipboard',
+    });
 
     addSeparator();
 
@@ -1226,6 +1229,24 @@ class TablePlugin {
     setTimeout(() => {
       document.addEventListener('click', closeOnClickOutside, { once: true });
     }, 0);
+  }
+
+  /**
+   * Copy a URI (the full IRI, not the prefixed form shown in the cell) to the clipboard.
+   */
+  private copyUri(uri: string): void {
+    const clipboard = this.clipboardManager ?? new ClipboardManager();
+    clipboard
+      .copyToClipboard(uri)
+      .then((success) => {
+        this.showNotification(success ? 'URI copied' : 'Failed to copy to clipboard', success ? 'success' : 'error');
+        this.emit('copy', success ? { format: 'uri', success: true } : { format: 'uri', success: false, error: 'Failed to copy to clipboard' });
+      })
+      .catch((error: any) => {
+        console.error('Error copying URI to clipboard:', error);
+        this.showNotification('Failed to copy to clipboard', 'error');
+        this.emit('copy', { format: 'uri', success: false, error: error?.message });
+      });
   }
 
   /**
