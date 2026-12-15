@@ -193,6 +193,33 @@ describe('describe', () => {
   });
 });
 
+describe('context menu', () => {
+  it('copies the full URI to the clipboard', async () => {
+    const yasr = legacyYasr();
+    const plugin = new TablePlugin(yasr) as any;
+    await plugin.draw();
+    const copy = jest.fn(() => Promise.resolve(true));
+    plugin.clipboardManager = { copyToClipboard: copy };
+    const events: any[] = [];
+    plugin.on('copy', (e: any) => events.push(e));
+
+    clickContextMenuItem(plugin, 'Copy URI');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(copy).toHaveBeenCalledWith(IRI);
+    expect(events).toEqual([{ format: 'uri', success: true }]);
+    expect(document.querySelector('.table-uri-context-menu')).toBeNull();
+  });
+
+  it('lists Copy URI right after Open link', () => {
+    const plugin = new TablePlugin(legacyYasr()) as any;
+    plugin.handleUriContextMenu(IRI, 10, 10);
+    const labels = Array.from(document.querySelectorAll('.table-uri-context-menu-label')).map((el) => el.textContent);
+    expect(labels.slice(0, 2)).toEqual(['Open link', 'Copy URI']);
+  });
+});
+
 describe('toolbar', () => {
   describe('with the host API', () => {
     it('renders the controls into the yasr toolbar slot with the shared classes', async () => {
