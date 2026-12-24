@@ -9,7 +9,7 @@ High-performance YASGUI plugin for rendering SPARQL SELECT results in an interac
 
 - 🚀 **Virtual Scrolling** - Efficiently handles 10,000+ rows
 - 🔍 **Search & Filter** - Real-time search with highlighting
-- 📊 **Interactive Columns** - Sort and resize columns
+- 📊 **Interactive Columns** - Sort and resize columns. Numbers sort numerically, dates and times chronologically, other values as natural text (`item2` before `item10`); a third click on a header returns to the order of the query. A sort or search applies to the current result only: the next query starts in its own order, without a search
 - 🎨 **Dynamic Theme Support** - Automatically adapts to YASGUI light/dark theme changes
 - 📋 **Selection & Copy** - Select cells/rows and copy to clipboard
 - 💾 **Copy** - Copy to clipboard as Markdown, CSV, or TSV (tab-delimited) formats
@@ -18,7 +18,7 @@ High-performance YASGUI plugin for rendering SPARQL SELECT results in an interac
 - 🔔 **Notifications** - Visual feedback for copy operations
 - ♿ **Accessible** - WCAG AA compliant with keyboard navigation
 - 🎯 **SPARQL-Aware** - Proper rendering of URIs, literals, datatypes, and blank nodes with prefix support from YASR
-- 🧠 **Smart Formatters** - Auto-format cells by XSD datatype (e.g. `xsd:boolean` → check / cross icon) and variable name suffix conventions (e.g. `*stars`, `*percent`, `*image`, `*color`, `*description`)
+- 🧠 **Smart Formatters** - Auto-format cells by XSD datatype (e.g. `xsd:boolean` → check / cross icon) and variable name suffix conventions (e.g. `*stars`, `*percent`, `*image`, `*color`, `*description`). A `*percent` cell shows its real value next to a bar that is clamped to 0-100; `*stars` shows stars only for values from 0 to 5, other values as they are
 - **Decimal Places** - Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals via the Display dropdown (View settings in newer MatGUI) or `displayConfig.decimalPlaces` (leave unset for raw values). A small number that would round away keeps three significant digits: `0.000123456` shows as `0.000123`, not `0.00`
 - 🧭 **Explore a Resource** - Ctrl+click (Cmd+click on macOS) any URI to see all triples where it is the **subject**; Ctrl+Shift+click to see all triples where it is the **object**. In newer MatGUI versions the resource opens in the shared describe panel, the same one the other result views use; with older versions the query runs in the background with the prefixes declared in your main query and the result opens in the plugin's own modal (see [Compatibility](#compatibility-with-old-and-new-matgui)). Right-click a URI for the same options, to copy the full URI to the clipboard, or to run them as a new main query that replaces the current results. URIs inside the panel or modal can be Ctrl+clicked too, to hop from node to node; its back / forward buttons (or Alt+← / Alt+→) step back and forward through those hops and the modal's back-to-start button returns to the original resource
 - 🔗 **URI Link Prefix** - Toolbar control to set a custom URL prefix for all URI links (e.g. point to a faceted browser); overrides `uriHrefAdapter` when set by the user
@@ -71,7 +71,7 @@ const yasgui = new Yasgui(document.getElementById('yasgui'), {
           smartFormatters: true,          // Apply suffix-based formatters (default: on)
           decimalPlaces: 2                // Fixed fraction digits for xsd:float/double/decimal (omit for raw values)
         },
-        persistenceEnabled: true,         // Save user preferences
+        persistenceEnabled: true,         // Save display options, decimals, column widths and link prefix (not sort or search)
 
         // Developer adapter: transform a URI into a custom href (overridden by user-set uriLinkPrefix)
         uriHrefAdapter: (uri) => `https://browser.example.org/?uri=${encodeURIComponent(uri)}`,
