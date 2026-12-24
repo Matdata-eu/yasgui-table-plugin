@@ -257,6 +257,7 @@ describe('LiteralFormatter', () => {
       ['0.0123456', 4, '0.0123'],
       ['0.5', 2, '0.50'],
       ['0', 2, '0.00'],
+      ['1.5E-9', 10, '0.0000000015'],
       ['15.243611539', 2, '15.24'],
     ])('should not round %s away with %i fraction digits', (value, places, shown) => {
       const formatter = new LiteralFormatter(false, places);
