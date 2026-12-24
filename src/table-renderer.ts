@@ -12,6 +12,7 @@ import { UriFormatter, UriFormatterCallbacks } from './formatters/uri-formatter.
 import { LiteralFormatter } from './formatters/literal-formatter.js';
 import { BnodeFormatter } from './formatters/bnode-formatter.js';
 import { EllipsisFormatter } from './formatters/ellipsis-formatter.js';
+import { compareBindings } from './utils/sort.js';
 import { getVirtualScrollConfig } from './features/virtual-scroll.js';
 import { ColumnResize } from './features/column-resize.js';
 import { containsSearchTerm } from './features/search-highlight.js';
@@ -28,14 +29,14 @@ export class TableRenderer {
   private currentSearchTerm: string = '';
   private currentLayout: 'fitData' | 'fitColumns' = 'fitData';
   private onWidthChange?: (widths: ColumnWidthMap) => void;
-  private onSortChange?: (column: string, dir: 'asc' | 'desc') => void;
+  private onSortChange?: (column: string | null, dir: 'asc' | 'desc' | null) => void;
   private onCellDblClick?: (cell: { getValue: () => unknown }) => void;
   private uriFormatterCallbacks: UriFormatterCallbacks = {};
 
   constructor(
     config: TabulatorPluginConfig,
     onWidthChange?: (widths: ColumnWidthMap) => void,
-    onSortChange?: (column: string, dir: 'asc' | 'desc') => void,
+    onSortChange?: (column: string | null, dir: 'asc' | 'desc' | null) => void,
     onCellDblClick?: (cell: { getValue: () => unknown }) => void,
     uriFormatterCallbacks?: UriFormatterCallbacks
   ) {
@@ -103,14 +104,7 @@ export class TableRenderer {
       layout: 'fitData',
       ...virtualScrollConfig,
       placeholder: 'No results',
-      initialSort: displayConfig.sortState
-        ? [
-            {
-              column: displayConfig.sortState.column,
-              dir: displayConfig.sortState.dir,
-            },
-          ]
-        : [],
+      initialSort: this.getInitialSort(displayConfig.sortState, columns),
       ...this.config.tabulatorOptions,
     });
 
@@ -122,8 +116,12 @@ export class TableRenderer {
     // Setup sort change tracking
     if (this.onSortChange) {
       this.table.on('dataSorted', (sorters: Array<{ field: string; dir: 'asc' | 'desc' }>) => {
-        if (sorters.length > 0 && this.onSortChange) {
+        if (!this.onSortChange) return;
+        if (sorters.length > 0) {
           this.onSortChange(sorters[0].field, sorters[0].dir);
+        } else {
+          // Third click on the header: back to the order of the query.
+          this.onSortChange(null, null);
         }
       });
     }
@@ -171,6 +169,8 @@ export class TableRenderer {
         title: varName,
         field: varName,
         headerSort: true,
+        // asc, desc, then back to the order the query returned
+        headerSortTristate: true,
         resizable: true,
         sorter: this.getColumnSorter(),
         formatter: smartFormatter
@@ -198,17 +198,22 @@ export class TableRenderer {
   }
 
   /**
-   * Render a star rating (0–5) from a numeric literal binding.
+   * Render a star rating (0–5) from a numeric literal binding. Values outside
+   * 0–5 are shown as plain values.
    */
   private formatStars(cell: unknown): string | HTMLElement {
     const binding = (cell as { getValue: () => unknown }).getValue() as
       | { type: string; value: string }
       | undefined;
     if (!binding || binding.type !== 'literal') return this.formatCell(cell);
-    const num = parseFloat(binding.value);
-    if (isNaN(num)) return this.formatCell(cell);
+    const num = Number(binding.value.trim());
     const total = 5;
-    const filled = Math.max(0, Math.min(total, Math.round(num)));
+    // Only a rating from 0 to 5 becomes stars; any other number (a count of
+    // GitHub stars, say) is shown as the number it is.
+    if (binding.value.trim() === '' || !Number.isFinite(num) || num < 0 || num > total) {
+      return this.formatCell(cell);
+    }
+    const filled = Math.round(num);
     const span = document.createElement('span');
     span.className = 'table-stars';
     span.title = String(binding.value);
@@ -217,15 +222,18 @@ export class TableRenderer {
   }
 
   /**
-   * Render a progress bar from a numeric literal binding (0–100).
+   * Render a progress bar from a numeric literal binding. The bar shows 0–100;
+   * the label shows the value itself, with the table's decimals setting.
    */
   private formatProgress(cell: unknown): string | HTMLElement {
     const binding = (cell as { getValue: () => unknown }).getValue() as
       | { type: string; value: string }
       | undefined;
     if (!binding || binding.type !== 'literal') return this.formatCell(cell);
-    const num = parseFloat(binding.value);
-    if (isNaN(num)) return this.formatCell(cell);
+    const num = Number(binding.value.trim());
+    if (binding.value.trim() === '' || !Number.isFinite(num)) return this.formatCell(cell);
+    // Only the bar is clamped to 0–100; the label states the real value, so
+    // 174.5 reads "174.5%" and -76.1 reads "-76.1%".
     const pct = Math.max(0, Math.min(100, num));
     const container = document.createElement('div');
     container.className = 'table-progress';
@@ -236,7 +244,7 @@ export class TableRenderer {
     container.appendChild(bar);
     const label = document.createElement('span');
     label.className = 'table-progress-label';
-    label.textContent = `${Math.round(pct)}%`;
+    label.textContent = `${this.literalFormatter.formatNumber(binding as SparqlBinding)}%`;
     container.appendChild(label);
     return container;
   }
@@ -407,7 +415,9 @@ export class TableRenderer {
   }
 
   /**
-   * Get sorter function for SPARQL bindings
+   * Get sorter function for SPARQL bindings: numbers numerically, dates and
+   * times chronologically, booleans false before true, everything else as
+   * natural text (see compareBindings).
    */
   private getColumnSorter() {
     return (
@@ -417,21 +427,20 @@ export class TableRenderer {
       _bRow: unknown,
       _column: unknown,
       _dir: string
-    ): number => {
-      const aVal = a?.value || '';
-      const bVal = b?.value || '';
+    ): number => compareBindings(a, b);
+  }
 
-      // Try numeric comparison first
-      const aNum = parseFloat(aVal);
-      const bNum = parseFloat(bVal);
-
-      if (!isNaN(aNum) && !isNaN(bNum)) {
-        return aNum - bNum;
-      }
-
-      // Fallback to string comparison
-      return aVal.localeCompare(bVal);
-    };
+  /**
+   * The saved sort as Tabulator's initialSort, or none when the column is not
+   * in this result (Tabulator would log "Sort field does not exist").
+   */
+  private getInitialSort(
+    sortState: { column: string; dir: 'asc' | 'desc' } | undefined,
+    columns: Array<{ field?: string }>
+  ): Array<{ column: string; dir: 'asc' | 'desc' }> {
+    if (!sortState) return [];
+    if (!columns.some((col) => col.field === sortState.column)) return [];
+    return [{ column: sortState.column, dir: sortState.dir }];
   }
 
   /**
@@ -599,14 +608,7 @@ export class TableRenderer {
       layout: mode,
       ...virtualScrollConfig,
       placeholder: 'No results',
-      initialSort: displayConfig.sortState
-        ? [
-            {
-              column: displayConfig.sortState.column,
-              dir: displayConfig.sortState.dir,
-            },
-          ]
-        : [],
+      initialSort: this.getInitialSort(displayConfig.sortState, currentColumns),
       ...this.config.tabulatorOptions,
     });
     
@@ -618,8 +620,12 @@ export class TableRenderer {
     // Re-setup sort change tracking
     if (this.onSortChange) {
       this.table.on('dataSorted', (sorters: Array<{ field: string; dir: 'asc' | 'desc' }>) => {
-        if (sorters.length > 0 && this.onSortChange) {
+        if (!this.onSortChange) return;
+        if (sorters.length > 0) {
           this.onSortChange(sorters[0].field, sorters[0].dir);
+        } else {
+          // Third click on the header: back to the order of the query.
+          this.onSortChange(null, null);
         }
       });
     }

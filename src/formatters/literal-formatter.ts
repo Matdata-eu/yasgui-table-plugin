@@ -87,6 +87,14 @@ export class LiteralFormatter {
   }
 
   /**
+   * A literal's value as the table shows it: decimals rounded to the
+   * configured number of places, other values unchanged.
+   */
+  formatNumber(binding: SparqlBinding): string {
+    return this.formatValue(binding);
+  }
+
+  /**
    * Format the raw literal value, applying fraction-digit rounding for
    * xsd:float, xsd:double and xsd:decimal when decimalPlaces is configured.
    * A small number that this would round away, to zero or to a single digit,
