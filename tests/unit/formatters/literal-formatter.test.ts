@@ -241,6 +241,31 @@ describe('LiteralFormatter', () => {
       expect(result.querySelector('.table-literal-value')!.textContent).toBe('3');
     });
 
+    it.each([
+      // value, fraction digits, shown
+      ['0.000123456', 2, '0.000123'],
+      ['-0.000123456', 2, '-0.000123'],
+      ['0.004', 2, '0.004'],
+      ['0.005', 2, '0.005'],
+      ['0.05', 2, '0.05'],
+      ['0.0567', 2, '0.0567'],
+      ['1.5E-12', 2, '1.5e-12'],
+      ['0.4', 0, '0.4'],
+      ['0.00123456', 4, '0.00123'],
+      // Enough digits are left: rounded as before
+      ['0.123456', 2, '0.12'],
+      ['0.0123456', 4, '0.0123'],
+      ['0.5', 2, '0.50'],
+      ['0', 2, '0.00'],
+      ['15.243611539', 2, '15.24'],
+    ])('should not round %s away with %i fraction digits', (value, places, shown) => {
+      const formatter = new LiteralFormatter(false, places);
+      const cell = createMockCell({ type: 'literal', value, datatype: `${XSD}decimal` });
+
+      const result = formatter.format(cell) as HTMLElement;
+      expect(result.querySelector('.table-literal-value')!.textContent).toBe(shown);
+    });
+
     it('should leave other datatypes (e.g. xsd:integer) untouched', () => {
       const formatter = new LiteralFormatter(false, 2);
       const cell = createMockCell({

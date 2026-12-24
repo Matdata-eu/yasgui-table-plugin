@@ -14,6 +14,9 @@ const DECIMAL_DATATYPES = new Set([
   'http://www.w3.org/2001/XMLSchema#decimal',
 ]);
 
+/** Significant digits of a small number that the fraction digits would round away */
+const SIGNIFICANT_DIGITS = 3;
+
 export class LiteralFormatter {
   private showDatatypes: boolean;
   private decimalPlaces?: number;
@@ -86,6 +89,8 @@ export class LiteralFormatter {
   /**
    * Format the raw literal value, applying fraction-digit rounding for
    * xsd:float, xsd:double and xsd:decimal when decimalPlaces is configured.
+   * A small number that this would round away, to zero or to a single digit,
+   * is shown with three significant digits instead.
    * Non-numeric values are returned unchanged.
    */
   private formatValue(binding: SparqlBinding): string {
@@ -102,7 +107,12 @@ export class LiteralFormatter {
       return binding.value;
     }
 
-    return num.toFixed(this.decimalPlaces);
+    const fixed = num.toFixed(this.decimalPlaces);
+    if (num === 0) return fixed;
+    // Digits left after rounding, leading zeros aside: none in "0.00", one in "0.01".
+    const digits = fixed.replace(/[^0-9]/g, '').replace(/^0+/, '').length;
+    const wanted = Math.min(SIGNIFICANT_DIGITS, Math.max(1, this.decimalPlaces));
+    return digits >= wanted ? fixed : String(Number(num.toPrecision(SIGNIFICANT_DIGITS)));
   }
 
   /**
