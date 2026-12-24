@@ -29,7 +29,10 @@ export function saveDisplayConfig(key: string, config: DisplayConfiguration): vo
   }
 
   try {
-    localStorage.setItem(key, JSON.stringify(config));
+    // "Raw" decimals are undefined, which JSON.stringify would drop: the
+    // default of 2 decimals would then come back after a reload. Store null.
+    const stored = { ...config, decimalPlaces: config.decimalPlaces ?? null };
+    localStorage.setItem(key, JSON.stringify(stored));
   } catch (error) {
     console.error('Failed to save display configuration:', error);
   }
@@ -46,7 +49,12 @@ export function loadDisplayConfig(key: string): DisplayConfiguration | null {
   try {
     const stored = localStorage.getItem(key);
     if (stored) {
-      return JSON.parse(stored) as DisplayConfiguration;
+      const config = JSON.parse(stored) as DisplayConfiguration;
+      // null means "Raw": keep the key, so it overrides the default, as undefined.
+      if (config && (config as { decimalPlaces?: number | null }).decimalPlaces === null) {
+        config.decimalPlaces = undefined;
+      }
+      return config;
     }
   } catch (error) {
     console.error('Failed to load display configuration:', error);

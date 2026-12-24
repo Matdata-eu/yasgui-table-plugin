@@ -65,6 +65,8 @@ class TablePlugin {
   private clipboardManager: ClipboardManager | null = null;
   private eventHandlers: Map<string, EventHandler[]> = new Map();
   private themeObserverCleanup: (() => void) | null = null;
+  /** The result the table was last drawn for, to tell a new result from a redraw. */
+  private drawnResults: SparqlResults | null = null;
   /** Elements this plugin put into the yasr plugin toolbar slot (host API). */
   private hostToolbarItems: HTMLElement[] = [];
 
@@ -96,7 +98,10 @@ class TablePlugin {
     if (this.config.persistenceEnabled) {
       const stored = loadDisplayConfig(this.config.persistenceKey || 'yasgui-table-default');
       if (stored) {
-        this.config.displayConfig = { ...this.config.displayConfig, ...stored };
+        // Sort and search used to be saved too; they belong to one result, so
+        // ignore them when an older version left them behind.
+        const { sortState: _sort, lastSearch: _search, ...persisted } = stored;
+        this.config.displayConfig = { ...this.config.displayConfig, ...persisted };
       }
     }
 
@@ -244,6 +249,18 @@ class TablePlugin {
 
       // Get actual results data
       const results = this.getResultsData();
+
+      // A new result (a new query, or the same one run again) starts in the
+      // order the query gave and without a search. Redraws of the same result
+      // (a display setting changed, the user came back from another view)
+      // keep the sort and the search.
+      if (results !== this.drawnResults) {
+        this.drawnResults = results;
+        if (this.config.displayConfig) {
+          this.config.displayConfig.sortState = undefined;
+          this.config.displayConfig.lastSearch = undefined;
+        }
+      }
       
       // Check if we have results
       if (!results) {
@@ -398,21 +415,7 @@ class TablePlugin {
         });
 
         // Save config on changes
-        if (
-          this.config.persistenceEnabled &&
-          this.config.displayConfig &&
-          this.config.displayConfig.uriDisplayMode
-        ) {
-          saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
-            uriDisplayMode: this.config.displayConfig.uriDisplayMode,
-            showDatatypes: this.config.displayConfig.showDatatypes ?? false,
-            ellipsisMode: this.config.displayConfig.ellipsisMode ?? true,
-            smartFormatters: this.config.displayConfig.smartFormatters ?? true,
-            decimalPlaces: this.config.displayConfig.decimalPlaces,
-            lastSearch: this.config.displayConfig.lastSearch,
-            uriLinkPrefix: this.config.displayConfig.uriLinkPrefix,
-          });
-        }
+        this.persistDisplayConfig();
       }
     } catch (error) {
       console.error('Failed to render table:', error);
@@ -579,22 +582,7 @@ class TablePlugin {
     }
 
     // Persist if enabled
-    if (this.config.persistenceEnabled && this.config.displayConfig) {
-      const dc = this.config.displayConfig;
-      if (dc.uriDisplayMode) {
-        saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
-          uriDisplayMode: dc.uriDisplayMode,
-          showDatatypes: dc.showDatatypes ?? false,
-          ellipsisMode: dc.ellipsisMode ?? true,
-          smartFormatters: dc.smartFormatters ?? true,
-          decimalPlaces: dc.decimalPlaces,
-          columnWidths: dc.columnWidths,
-          sortState: dc.sortState,
-          lastSearch: dc.lastSearch,
-          uriLinkPrefix: dc.uriLinkPrefix,
-        });
-      }
-    }
+    this.persistDisplayConfig();
 
     // Emit event
     this.emit('configChange', { config: this.config });
@@ -656,6 +644,25 @@ class TablePlugin {
   }
 
   /**
+   * Save the view settings that are meant to last (display options, decimals,
+   * column widths, link prefix). Sort and search belong to one result and are
+   * not saved. ("Raw" decimals are written as null by saveDisplayConfig.)
+   */
+  private persistDisplayConfig(): void {
+    if (!this.config.persistenceEnabled || !this.config.displayConfig) return;
+    const dc = this.config.displayConfig;
+    saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
+      uriDisplayMode: dc.uriDisplayMode || 'full',
+      showDatatypes: dc.showDatatypes ?? false,
+      ellipsisMode: dc.ellipsisMode ?? true,
+      smartFormatters: dc.smartFormatters ?? true,
+      decimalPlaces: dc.decimalPlaces,
+      columnWidths: dc.columnWidths,
+      uriLinkPrefix: dc.uriLinkPrefix,
+    });
+  }
+
+  /**
    * Handle column width changes
    */
   private handleColumnWidthChange(widths: Record<string, number>): void {
@@ -665,21 +672,7 @@ class TablePlugin {
     }
     this.config.displayConfig.columnWidths = widths;
 
-    // Persist if enabled
-    if (this.config.persistenceEnabled && this.config.displayConfig.uriDisplayMode) {
-      const dc = this.config.displayConfig;
-      saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
-        uriDisplayMode: dc.uriDisplayMode || 'full',
-        showDatatypes: dc.showDatatypes ?? false,
-        ellipsisMode: dc.ellipsisMode ?? true,
-        decimalPlaces: dc.decimalPlaces,
-        smartFormatters: dc.smartFormatters ?? true,
-        columnWidths: widths,
-        sortState: dc.sortState,
-        lastSearch: dc.lastSearch,
-        uriLinkPrefix: dc.uriLinkPrefix,
-      });
-    }
+    this.persistDisplayConfig();
 
     // Emit event
     this.emit('columnResize', { widths });
@@ -688,28 +681,14 @@ class TablePlugin {
   /**
    * Handle sort changes
    */
-  private handleSortChange(column: string, dir: 'asc' | 'desc'): void {
-    // Update config
+  private handleSortChange(column: string | null, dir: 'asc' | 'desc' | null): void {
+    // Update config. The sort belongs to the current result only: it is kept
+    // for redraws of that result, cleared for a new one and never saved, so it
+    // can't override the ORDER BY of a later query.
     if (!this.config.displayConfig) {
       this.config.displayConfig = {};
     }
-    this.config.displayConfig.sortState = { column, dir };
-
-    // Persist if enabled
-    if (this.config.persistenceEnabled && this.config.displayConfig.uriDisplayMode) {
-      const dc = this.config.displayConfig;
-      saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
-        uriDisplayMode: dc.uriDisplayMode || 'full',
-        showDatatypes: dc.showDatatypes ?? false,
-        ellipsisMode: dc.ellipsisMode ?? true,
-        decimalPlaces: dc.decimalPlaces,
-        smartFormatters: dc.smartFormatters ?? true,
-        columnWidths: dc.columnWidths,
-        sortState: { column, dir },
-        lastSearch: dc.lastSearch,
-        uriLinkPrefix: dc.uriLinkPrefix,
-      });
-    }
+    this.config.displayConfig.sortState = column && dir ? { column, dir } : undefined;
 
     // Emit event
     this.emit('columnSort', { column, dir });
@@ -774,21 +753,7 @@ class TablePlugin {
     }
     this.config.displayConfig.decimalPlaces = places;
 
-    // Persist the updated display config
-    if (this.config.persistenceEnabled) {
-      const dc = this.config.displayConfig;
-      saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
-        uriDisplayMode: dc.uriDisplayMode || 'full',
-        showDatatypes: dc.showDatatypes ?? false,
-        ellipsisMode: dc.ellipsisMode ?? true,
-        smartFormatters: dc.smartFormatters ?? true,
-        decimalPlaces: dc.decimalPlaces,
-        columnWidths: dc.columnWidths,
-        sortState: dc.sortState,
-        lastSearch: dc.lastSearch,
-        uriLinkPrefix: dc.uriLinkPrefix,
-      });
-    }
+    this.persistDisplayConfig();
 
     // Update formatter and force Tabulator to re-render existing cells
     if (this.renderer) {
@@ -824,21 +789,7 @@ class TablePlugin {
       this.config.uriHrefAdapter = cfg._developerUriHrefAdapter;
     }
 
-    // Persist the prefix (independent of uriDisplayMode being set)
-    if (this.config.persistenceEnabled) {
-      const dc = this.config.displayConfig;
-      saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
-        uriDisplayMode: dc.uriDisplayMode || 'full',
-        showDatatypes: dc.showDatatypes ?? false,
-        ellipsisMode: dc.ellipsisMode ?? true,
-        smartFormatters: dc.smartFormatters ?? true,
-        decimalPlaces: dc.decimalPlaces,
-        columnWidths: dc.columnWidths,
-        sortState: dc.sortState,
-        lastSearch: dc.lastSearch,
-        uriLinkPrefix: prefix ? prefix : undefined,
-      });
-    }
+    this.persistDisplayConfig();
 
     // Update formatter and force Tabulator to re-render existing cells
     if (this.renderer) {
@@ -1093,18 +1044,9 @@ class TablePlugin {
     if (!this.config.displayConfig) {
       this.config.displayConfig = {};
     }
+    // Kept for redraws of this result only; a new result starts without a
+    // search, so the term is not saved.
     this.config.displayConfig.lastSearch = searchTerm;
-
-    // Persist if enabled
-    if (this.config.persistenceEnabled && this.config.displayConfig.uriDisplayMode) {
-      saveDisplayConfig(this.config.persistenceKey || 'yasgui-table-default', {
-        uriDisplayMode: this.config.displayConfig.uriDisplayMode,
-        showDatatypes: this.config.displayConfig.showDatatypes ?? false,
-        ellipsisMode: this.config.displayConfig.ellipsisMode ?? true,
-        smartFormatters: this.config.displayConfig.smartFormatters ?? true,
-        lastSearch: searchTerm,
-      });
-    }
 
     // Emit event
     this.emit('search', { searchTerm, filteredCount, totalCount });
