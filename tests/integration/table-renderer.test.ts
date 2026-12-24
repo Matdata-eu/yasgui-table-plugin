@@ -5,6 +5,19 @@
 import { TableRenderer } from '../../src/table-renderer';
 import { SparqlResults } from '../../src/types/sparql';
 import { TabulatorPluginConfig, DEFAULT_CONFIG } from '../../src/types/config';
+import { TabulatorFull } from 'tabulator-tables';
+
+/** Options passed to the most recent Tabulator construction. */
+function lastTabulatorOptions(): any {
+  const calls = (TabulatorFull as unknown as jest.Mock).mock.calls;
+  return calls[calls.length - 1][1];
+}
+
+/** Run a column's formatter on a binding, as Tabulator would. */
+function formatWith(field: string, binding: unknown): any {
+  const column = lastTabulatorOptions().columns.find((c: any) => c.field === field);
+  return column.formatter({ getValue: () => binding, getField: () => field });
+}
 
 // Mock Tabulator
 jest.mock('tabulator-tables', () => ({
@@ -121,6 +134,34 @@ describe('TableRenderer Integration', () => {
       
       // Sort should be applied
       expect(container.querySelector('.tabulator')).toBeTruthy();
+    });
+
+    it('passes the sort state to Tabulator only when the column exists (#68)', () => {
+      config.displayConfig = { sortState: { column: 'name', dir: 'desc' } };
+      new TableRenderer(config).render(container, sampleResults);
+      expect(lastTabulatorOptions().initialSort).toEqual([{ column: 'name', dir: 'desc' }]);
+
+      config.displayConfig = { sortState: { column: 'country', dir: 'asc' } };
+      new TableRenderer(config).render(container, sampleResults);
+      expect(lastTabulatorOptions().initialSort).toEqual([]);
+    });
+
+    it('lets a third header click return to the query order (#68)', () => {
+      new TableRenderer(config).render(container, sampleResults);
+      const dataColumns = lastTabulatorOptions().columns.filter((c: any) => c.headerSort);
+      expect(dataColumns.length).toBeGreaterThan(0);
+      dataColumns.forEach((c: any) => expect(c.headerSortTristate).toBe(true));
+    });
+
+    it('reports a cleared sort when Tabulator sorts by nothing (#68)', () => {
+      const onSortChange = jest.fn();
+      const renderer = new TableRenderer(config, undefined, onSortChange);
+      const table: any = renderer.render(container, sampleResults);
+      const sortedHandler = table.on.mock.calls.find((c: any[]) => c[0] === 'dataSorted')[1];
+      sortedHandler([{ field: 'name', dir: 'asc' }]);
+      expect(onSortChange).toHaveBeenLastCalledWith('name', 'asc');
+      sortedHandler([]);
+      expect(onSortChange).toHaveBeenLastCalledWith(null, null);
     });
   });
 
@@ -419,6 +460,49 @@ describe('TableRenderer Integration', () => {
       const renderer = new TableRenderer(config);
       renderer.render(container, smartResults);
       expect(container.querySelector('.tabulator')).toBeTruthy();
+    });
+
+    describe('values outside the expected range (#70)', () => {
+      const XSD = 'http://www.w3.org/2001/XMLSchema#';
+      const results: SparqlResults = {
+        head: { vars: ['growthPercent', 'githubStars'] },
+        results: { bindings: [] },
+      };
+
+      beforeEach(() => {
+        config.displayConfig = { ...(config.displayConfig || {}), smartFormatters: true, decimalPlaces: 2 };
+        new TableRenderer(config).render(container, results);
+      });
+
+      it('labels a percent bar with the real value and only clamps the bar', () => {
+        const over = formatWith('growthPercent', { type: 'literal', value: '174.5', datatype: XSD + 'decimal' });
+        expect(over.querySelector('.table-progress-label').textContent).toBe('174.50%');
+        expect(over.querySelector('.table-progress-bar').style.width).toBe('100%');
+
+        const negative = formatWith('growthPercent', { type: 'literal', value: '-76.1', datatype: XSD + 'decimal' });
+        expect(negative.querySelector('.table-progress-label').textContent).toBe('-76.10%');
+        expect(negative.querySelector('.table-progress-bar').style.width).toBe('0%');
+
+        const share = formatWith('growthPercent', { type: 'literal', value: '1.745', datatype: XSD + 'decimal' });
+        expect(share.querySelector('.table-progress-label').textContent).toBe('1.75%');
+
+        const plain = formatWith('growthPercent', { type: 'literal', value: '75', datatype: XSD + 'integer' });
+        expect(plain.querySelector('.table-progress-label').textContent).toBe('75%');
+      });
+
+      it('shows stars only for values from 0 to 5', () => {
+        const rating = formatWith('githubStars', { type: 'literal', value: '4', datatype: XSD + 'integer' });
+        expect(rating.classList.contains('table-stars')).toBe(true);
+        expect(rating.textContent).toBe('★★★★☆');
+
+        const count = formatWith('githubStars', { type: 'literal', value: '1164615', datatype: XSD + 'integer' });
+        const text = typeof count === 'string' ? count : count.textContent;
+        expect(text).toContain('1164615');
+        expect(text).not.toContain('★');
+
+        const negative = formatWith('githubStars', { type: 'literal', value: '-1', datatype: XSD + 'integer' });
+        expect(typeof negative === 'string' ? negative : negative.textContent).toContain('-1');
+      });
     });
 
     it('should fall back to default formatter when smartFormatters is disabled', () => {
