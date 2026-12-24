@@ -219,6 +219,65 @@ describe('TablePlugin Integration', () => {
       expect(config.displayConfig.columnWidths?.subject).toBe(200);
     });
 
+    const stored = () => JSON.parse(localStorage.getItem('yasgui-table-default') || '{}');
+
+    it('remembers "Decimals: Raw" across a reload (#68)', () => {
+      const plugin = new TablePlugin(mockYasr) as any;
+      plugin.handleDecimalPlacesChange(undefined);
+      expect(stored().decimalPlaces).toBeNull();
+
+      const reloaded = new TablePlugin(mockYasr);
+      expect(reloaded.getConfig().displayConfig.decimalPlaces).toBeUndefined();
+    });
+
+    it('keeps the other settings when the user searches (#68)', () => {
+      const plugin = new TablePlugin(mockYasr) as any;
+      plugin.handleDecimalPlacesChange(4);
+      plugin.handleColumnWidthChange({ subject: 240 });
+      plugin.handleLinkPrefixChange('https://browse.example/?uri=');
+      plugin.renderer = { applySearchFilter: () => 1, getTotalRowCount: () => 1 };
+      plugin.handleSearch('station12');
+
+      const saved = stored();
+      expect(saved.decimalPlaces).toBe(4);
+      expect(saved.columnWidths).toEqual({ subject: 240 });
+      expect(saved.uriLinkPrefix).toBe('https://browse.example/?uri=');
+
+      const reloaded = new TablePlugin(mockYasr);
+      expect(reloaded.getConfig().displayConfig.decimalPlaces).toBe(4);
+      expect(reloaded.getConfig().displayConfig.columnWidths).toEqual({ subject: 240 });
+    });
+
+    it('does not save the sort or the search term (#68)', () => {
+      const plugin = new TablePlugin(mockYasr) as any;
+      plugin.handleSortChange('subject', 'desc');
+      plugin.renderer = { applySearchFilter: () => 1, getTotalRowCount: () => 1 };
+      plugin.handleSearch('station12');
+      plugin.handleColumnWidthChange({ subject: 240 });
+
+      expect(plugin.getConfig().displayConfig.sortState).toEqual({ column: 'subject', dir: 'desc' });
+      expect(stored().sortState).toBeUndefined();
+      expect(stored().lastSearch).toBeUndefined();
+    });
+
+    it('ignores a sort and search left in storage by an older version (#68)', () => {
+      localStorage.setItem(
+        'yasgui-table-default',
+        JSON.stringify({ showDatatypes: true, sortState: { column: 'subject', dir: 'asc' }, lastSearch: 'old' })
+      );
+      const config = new TablePlugin(mockYasr).getConfig();
+      expect(config.displayConfig.showDatatypes).toBe(true);
+      expect(config.displayConfig.sortState).toBeUndefined();
+      expect(config.displayConfig.lastSearch).toBeUndefined();
+    });
+
+    it('clears a third-click sort (#68)', () => {
+      const plugin = new TablePlugin(mockYasr) as any;
+      plugin.handleSortChange('subject', 'asc');
+      plugin.handleSortChange(null, null);
+      expect(plugin.getConfig().displayConfig.sortState).toBeUndefined();
+    });
+
     it('should skip persistence when disabled', () => {
       mockYasr.config = {
         pluginsOptions: {
@@ -235,6 +294,39 @@ describe('TablePlugin Integration', () => {
       
       // Should use default, not persisted value
       expect(config.displayConfig.showDatatypes).toBe(false);
+    });
+  });
+
+  describe('Sort and search per result (#68)', () => {
+    beforeEach(() => {
+      localStorage.clear();
+      mockYasr.resultsEl = document.createElement('div');
+      document.body.appendChild(mockYasr.resultsEl);
+    });
+
+    afterEach(() => {
+      mockYasr.resultsEl.remove();
+      jest.restoreAllMocks();
+    });
+
+    it('keeps the sort and search for a redraw of the same result, and drops them for a new one', async () => {
+      // Tabulator can't build a table in jsdom; the state is decided before that.
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const plugin = new TablePlugin(mockYasr) as any;
+      await plugin.draw();
+      plugin.handleSortChange('object', 'desc');
+      plugin.config.displayConfig.lastSearch = 'test';
+
+      // Redraw of the same result (e.g. a display setting changed)
+      await plugin.draw();
+      expect(plugin.getConfig().displayConfig.sortState).toEqual({ column: 'object', dir: 'desc' });
+      expect(plugin.getConfig().displayConfig.lastSearch).toBe('test');
+
+      // A new query result
+      mockYasr.results = JSON.parse(JSON.stringify(sampleResults));
+      await plugin.draw();
+      expect(plugin.getConfig().displayConfig.sortState).toBeUndefined();
+      expect(plugin.getConfig().displayConfig.lastSearch).toBeUndefined();
     });
   });
 });

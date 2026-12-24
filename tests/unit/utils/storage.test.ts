@@ -26,7 +26,32 @@ describe('storage utilities', () => {
 
       const stored = localStorage.getItem(mockKey);
       expect(stored).toBeTruthy();
-      expect(JSON.parse(stored!)).toEqual(config);
+      // No decimals set means "Raw", stored as null so the key survives JSON
+      expect(JSON.parse(stored!)).toEqual({ ...config, decimalPlaces: null });
+    });
+
+    it('round-trips "Raw" decimals as a present but undefined decimalPlaces', () => {
+      saveDisplayConfig(mockKey, {
+        uriDisplayMode: 'full',
+        showDatatypes: false,
+        ellipsisMode: true,
+        smartFormatters: true,
+        decimalPlaces: undefined,
+      });
+      const loaded = loadDisplayConfig(mockKey)!;
+      expect('decimalPlaces' in loaded).toBe(true);
+      expect(loaded.decimalPlaces).toBeUndefined();
+    });
+
+    it('keeps a number of decimals', () => {
+      saveDisplayConfig(mockKey, {
+        uriDisplayMode: 'full',
+        showDatatypes: false,
+        ellipsisMode: true,
+        smartFormatters: true,
+        decimalPlaces: 0,
+      });
+      expect(loadDisplayConfig(mockKey)!.decimalPlaces).toBe(0);
     });
 
     it('should handle storage errors gracefully', () => {
@@ -68,7 +93,7 @@ describe('storage utilities', () => {
       saveDisplayConfig(mockKey, config2);
 
       const stored = localStorage.getItem(mockKey);
-      expect(JSON.parse(stored!)).toEqual(config2);
+      expect(JSON.parse(stored!)).toEqual({ ...config2, decimalPlaces: null });
     });
   });
 
