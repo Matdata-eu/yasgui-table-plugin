@@ -108,7 +108,7 @@ export class LiteralFormatter {
     }
 
     const fixed = num.toFixed(this.decimalPlaces);
-    if (num === 0) return fixed;
+    if (Number(fixed) === num) return fixed;
     // Digits left after rounding, leading zeros aside: none in "0.00", one in "0.01".
     const digits = fixed.replace(/[^0-9]/g, '').replace(/^0+/, '').length;
     const wanted = Math.min(SIGNIFICANT_DIGITS, Math.max(1, this.decimalPlaces));
