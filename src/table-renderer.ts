@@ -17,6 +17,48 @@ import { getVirtualScrollConfig } from './features/virtual-scroll.js';
 import { ColumnResize } from './features/column-resize.js';
 import { containsSearchTerm } from './features/search-highlight.js';
 
+/** Give the cells of a rendered row the "cell" role of a table. */
+export function markCellsAsTableCells(rowEl: HTMLElement): void {
+  rowEl.querySelectorAll('[role="gridcell"]').forEach((cell) => cell.setAttribute('role', 'cell'));
+}
+
+/**
+ * Tabulator marks its table up as an interactive grid, but its cells can't
+ * be reached with the arrow keys. Mark it up as a plain table, make the
+ * scrolling body a row group (it stays focusable, for scrolling with the
+ * keyboard), and let the sortable headers be focused and sorted with Enter
+ * or Space.
+ */
+export function applyTableSemantics(root: HTMLElement): void {
+  if (root.getAttribute('role') === 'grid') root.setAttribute('role', 'table');
+  const holder = root.querySelector<HTMLElement>('.tabulator-tableholder');
+  if (holder) {
+    holder.setAttribute('role', 'rowgroup');
+    holder.setAttribute('aria-label', 'Table rows');
+    const body = holder.querySelector<HTMLElement>('.tabulator-table');
+    if (body?.getAttribute('role') === 'rowgroup') body.removeAttribute('role');
+  }
+  root.querySelectorAll<HTMLElement>('.tabulator-row').forEach(markCellsAsTableCells);
+  root.querySelectorAll<HTMLElement>('.tabulator-col.tabulator-sortable').forEach((header) => {
+    if (header.dataset.keyboardSort) return;
+    header.dataset.keyboardSort = 'true';
+    header.setAttribute('tabindex', '0');
+    header.addEventListener('keydown', (e: KeyboardEvent) => {
+      if ((e.key === 'Enter' || e.key === ' ') && e.target === header) {
+        e.preventDefault();
+        // Tabulator sorts on a click on the header: asc, desc, query order.
+        header.click();
+      }
+    });
+  });
+}
+
+/** Width in pixels of the # column for a table of `rowCount` rows. */
+export function rowNumberColumnWidth(rowCount: number): number {
+  const digits = String(Math.max(1, Math.floor(rowCount))).length;
+  return Math.max(60, 28 + digits * 9);
+}
+
 export class TableRenderer {
   private config: TabulatorPluginConfig;
   private prefixResolver: PrefixResolver;
@@ -81,7 +123,7 @@ export class TableRenderer {
     }
 
     // Generate columns
-    const columns = this.generateColumns(results.head.vars);
+    const columns = this.generateColumns(results.head.vars, tableData.length);
 
     // Get virtual scroll config
     const virtualScrollConfig = getVirtualScrollConfig(tableData.length);
@@ -105,6 +147,8 @@ export class TableRenderer {
       ...virtualScrollConfig,
       placeholder: 'No results',
       initialSort: this.getInitialSort(displayConfig.sortState, columns),
+      // Cells of a table (not an interactive grid): see applyTableSemantics
+      rowFormatter: (row: { getElement: () => HTMLElement }) => markCellsAsTableCells(row.getElement()),
       ...this.config.tabulatorOptions,
     });
 
@@ -128,8 +172,22 @@ export class TableRenderer {
 
     // Setup cell double-click handler
     this.registerCellDblClick();
+    this.registerAccessibility();
 
     return this.table;
+  }
+
+  /**
+   * Table semantics and keyboard sorting, once Tabulator has built its DOM.
+   */
+  private registerAccessibility(): void {
+    const table = this.table;
+    if (!table) return;
+    table.on('tableBuilt', () => {
+      if (this.table !== table) return;
+      const root = (table as unknown as { element?: HTMLElement }).element;
+      if (root) applyTableSemantics(root);
+    });
   }
 
   /**
@@ -146,7 +204,7 @@ export class TableRenderer {
   /**
    * Generate column definitions from SPARQL variables
    */
-  private generateColumns(vars: string[]): ColumnDefinition[] {
+  private generateColumns(vars: string[], rowCount = 0): ColumnDefinition[] {
     const columns: ColumnDefinition[] = [];
     const smartFormatters = this.config.displayConfig?.smartFormatters ?? true;
 
@@ -154,10 +212,11 @@ export class TableRenderer {
     columns.push({
       title: '#',
       field: '_rowNum',
-      width: 60,
+      // Wide enough for the largest row number (60px cut off "10000").
+      width: rowNumberColumnWidth(rowCount),
       frozen: true,
       headerSort: false,
-      resizable: false,
+      resizable: true,
       hozAlign: 'center',
       formatter: (cell: never) => (cell as { getValue: () => unknown }).getValue() as string,
     });
@@ -514,8 +573,12 @@ export class TableRenderer {
       return this.table.getData().length;
     }
 
-    // Apply case-insensitive filter across all columns
+    // Apply case-insensitive filter across all columns. A cell matches on
+    // what it shows (a rounded number, an abbreviated IRI) as well as on its
+    // full value. Language tags only match a term that starts with "@", so
+    // "en" doesn't match every English label.
     const trimmedTerm = searchTerm.trim();
+    const langTerm = trimmedTerm.startsWith('@') ? trimmedTerm.slice(1).toLowerCase() : null;
     this.table.setFilter((data: Record<string, unknown>) => {
       // Search across all columns except _id and _rowNum
       for (const key of Object.keys(data)) {
@@ -525,14 +588,16 @@ export class TableRenderer {
 
         const value = data[key];
         if (value && typeof value === 'object' && 'value' in value) {
-          // SPARQL binding object
           const binding = value as SparqlBinding;
-          if (containsSearchTerm(binding.value || '', trimmedTerm)) {
-            return true;
+          if (langTerm !== null) {
+            const lang = binding['xml:lang'];
+            if (binding.type === 'literal' && lang && lang.toLowerCase().startsWith(langTerm)) {
+              return true;
+            }
+            continue;
           }
-          // Also check language tag for literals
-          if (binding.type === 'literal' && binding['xml:lang']) {
-            if (containsSearchTerm(binding['xml:lang'], trimmedTerm)) {
+          for (const text of this.searchableTexts(binding)) {
+            if (containsSearchTerm(text, trimmedTerm)) {
               return true;
             }
           }
@@ -544,6 +609,19 @@ export class TableRenderer {
     // Get filtered data count
     const filteredData = this.table.getData('active');
     return filteredData.length;
+  }
+
+  /** The texts a search looks in for one cell: its value and what it shows. */
+  private searchableTexts(binding: SparqlBinding): string[] {
+    const texts = [binding.value || ''];
+    const displayConfig = this.config.displayConfig || {};
+    if (binding.type === 'uri' && displayConfig.uriDisplayMode === 'abbreviated') {
+      texts.push(this.prefixResolver.abbreviate(binding.value));
+    } else if (binding.type === 'literal') {
+      const shown = this.literalFormatter.formatNumber(binding);
+      if (shown !== binding.value) texts.push(shown);
+    }
+    return texts;
   }
 
   /**
@@ -609,6 +687,8 @@ export class TableRenderer {
       ...virtualScrollConfig,
       placeholder: 'No results',
       initialSort: this.getInitialSort(displayConfig.sortState, currentColumns),
+      // Cells of a table (not an interactive grid): see applyTableSemantics
+      rowFormatter: (row: { getElement: () => HTMLElement }) => markCellsAsTableCells(row.getElement()),
       ...this.config.tabulatorOptions,
     });
     
@@ -632,6 +712,7 @@ export class TableRenderer {
 
     // Re-setup cell double-click handler
     this.registerCellDblClick();
+    this.registerAccessibility();
     
     // Re-apply search filter if one was active
     if (this.currentSearchTerm) {

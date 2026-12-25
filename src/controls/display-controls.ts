@@ -4,7 +4,7 @@
  * collapsed behind a "Display" dropdown trigger button.
  */
 
-import { closeAllDropdowns, registerDropdown } from '../utils/dropdown-manager.js';
+import { closeAllDropdowns, registerDropdown, returnFocusIfInside, wireDisclosure } from '../utils/dropdown-manager.js';
 import { icon } from '../utils/icons.js';
 
 export interface DisplayControlsConfig {
@@ -54,6 +54,12 @@ export class DisplayControls {
     this.container.appendChild(this.triggerButton);
     this.container.appendChild(this.panel);
 
+    wireDisclosure(this.triggerButton, this.panel, {
+      label: this.config.hostToolbar ? 'View settings' : 'Display options',
+      isOpen: () => this.isOpen,
+      open: () => this.open(),
+      close: () => this.close(),
+    });
     registerDropdown(this);
   }
 
@@ -68,7 +74,6 @@ export class DisplayControls {
     button.className = this.config.hostToolbar
       ? 'yasr_toolbarButton table-dropdown-trigger'
       : 'table-toggle-button table-dropdown-trigger';
-    button.setAttribute('aria-haspopup', 'true');
     button.setAttribute('aria-expanded', 'false');
     button.setAttribute('title', this.config.hostToolbar ? 'View settings' : 'Display options');
     button.innerHTML = this.config.hostToolbar
@@ -87,7 +92,6 @@ export class DisplayControls {
     panel.className = this.config.hostToolbar
       ? 'table-dropdown-panel table-dropdown-panel-end'
       : 'table-dropdown-panel';
-    panel.setAttribute('role', 'menu');
     panel.appendChild(this.uriToggle);
     panel.appendChild(this.datatypeToggle);
     panel.appendChild(this.ellipsisToggle);
@@ -150,7 +154,6 @@ export class DisplayControls {
   private createUriToggle(): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = 'table-toggle-button table-dropdown-item';
-    button.setAttribute('aria-label', 'Toggle URI display mode');
     button.setAttribute('title', 'Toggle between full and abbreviated URIs');
     this.updateUriToggleText(button, this.config.uriDisplayMode);
     button.addEventListener('click', () => {
@@ -165,7 +168,6 @@ export class DisplayControls {
   private createDatatypeToggle(): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = 'table-toggle-button table-dropdown-item';
-    button.setAttribute('aria-label', 'Toggle datatype display');
     button.setAttribute('title', 'Show or hide datatype annotations');
     this.updateDatatypeToggleText(button, this.config.showDatatypes);
     button.addEventListener('click', () => {
@@ -180,7 +182,6 @@ export class DisplayControls {
   private createEllipsisToggle(): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = 'table-toggle-button table-dropdown-item';
-    button.setAttribute('aria-label', 'Toggle ellipsis mode');
     button.setAttribute('title', 'Truncate long content with ellipsis');
     this.updateEllipsisToggleText(button, this.config.ellipsisMode);
     button.addEventListener('click', () => {
@@ -195,7 +196,6 @@ export class DisplayControls {
   private createSmartFormattersToggle(): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = 'table-toggle-button table-dropdown-item';
-    button.setAttribute('aria-label', 'Toggle smart formatters');
     button.setAttribute('title', 'Apply formatters by XSD datatype and variable name convention');
     this.updateSmartFormattersToggleText(button, this.config.smartFormatters);
     button.addEventListener('click', () => {
@@ -214,7 +214,7 @@ export class DisplayControls {
 
   private updateDatatypeToggleText(button: HTMLButtonElement, show: boolean): void {
     button.textContent = show ? 'Types: on' : 'Types: off';
-    button.classList.toggle('active', !show);
+    button.classList.toggle('active', show);
   }
 
   private updateEllipsisToggleText(button: HTMLButtonElement, enabled: boolean): void {
@@ -242,7 +242,31 @@ export class DisplayControls {
     this.triggerButton.setAttribute('aria-expanded', 'true');
   }
 
+  /** Whether the panel is open. */
+  isOpenNow(): boolean {
+    return this.isOpen;
+  }
+
+  /**
+   * Index of the panel item that has focus, or -1. Used to put focus back
+   * after the table redraws the toolbar.
+   */
+  getFocusedItemIndex(): number {
+    const items = Array.from(this.panel.querySelectorAll<HTMLElement>('button, input'));
+    return items.indexOf(document.activeElement as HTMLElement);
+  }
+
+  /** Open the panel again after a redraw, with focus on the given item. */
+  restoreOpen(focusIndex: number): void {
+    this.open();
+    if (focusIndex >= 0) {
+      const items = Array.from(this.panel.querySelectorAll<HTMLElement>('button, input'));
+      items[focusIndex]?.focus();
+    }
+  }
+
   close(): void {
+    if (this.isOpen) returnFocusIfInside(this.panel, this.triggerButton);
     this.isOpen = false;
     this.panel.classList.remove('open');
     this.triggerButton.setAttribute('aria-expanded', 'false');

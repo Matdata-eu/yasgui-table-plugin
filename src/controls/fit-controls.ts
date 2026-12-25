@@ -3,7 +3,7 @@
  * Buttons to control column sizing behaviour – collapsed behind a "Fit" dropdown.
  */
 
-import { closeAllDropdowns, registerDropdown } from '../utils/dropdown-manager.js';
+import { closeAllDropdowns, registerDropdown, returnFocusIfInside, wireDisclosure } from '../utils/dropdown-manager.js';
 import { icon } from '../utils/icons.js';
 
 export interface FitControlsConfig {
@@ -32,6 +32,12 @@ export class FitControls {
     this.container.appendChild(this.triggerButton);
     this.container.appendChild(this.panel);
 
+    wireDisclosure(this.triggerButton, this.panel, {
+      label: 'Fit columns',
+      isOpen: () => this.isOpen,
+      open: () => this.open(),
+      close: () => this.close(),
+    });
     registerDropdown(this);
   }
 
@@ -46,7 +52,6 @@ export class FitControls {
     button.className = this.config.hostToolbar
       ? 'yasr_toolbarButton table-dropdown-trigger'
       : 'table-toggle-button table-dropdown-trigger';
-    button.setAttribute('aria-haspopup', 'true');
     button.setAttribute('aria-expanded', 'false');
     button.setAttribute('title', 'Fit column options');
     button.innerHTML = `<span>Fit</span>${icon('chevron-down', 12, 'table-dropdown-caret')}`;
@@ -60,7 +65,6 @@ export class FitControls {
   private createPanel(): HTMLElement {
     const panel = document.createElement('div');
     panel.className = 'table-dropdown-panel';
-    panel.setAttribute('role', 'menu');
     panel.appendChild(this.createFitToDataButton());
     panel.appendChild(this.createFitToWindowButton());
     return panel;
@@ -70,7 +74,6 @@ export class FitControls {
     const button = document.createElement('button');
     button.className = 'table-fit-button table-dropdown-item';
     button.textContent = 'Fit to data';
-    button.setAttribute('aria-label', 'Fit columns to data');
     button.setAttribute('title', 'Adjust column widths to fit content');
     button.addEventListener('click', () => this.config.onFitToData());
     return button;
@@ -80,7 +83,6 @@ export class FitControls {
     const button = document.createElement('button');
     button.className = 'table-fit-button table-dropdown-item';
     button.textContent = 'Fit to window';
-    button.setAttribute('aria-label', 'Fit columns to window');
     button.setAttribute('title', 'Stretch columns to fill available space');
     button.addEventListener('click', () => this.config.onFitToWindow());
     return button;
@@ -98,6 +100,7 @@ export class FitControls {
   }
 
   close(): void {
+    if (this.isOpen) returnFocusIfInside(this.panel, this.triggerButton);
     this.isOpen = false;
     this.panel.classList.remove('open');
     this.triggerButton.setAttribute('aria-expanded', 'false');

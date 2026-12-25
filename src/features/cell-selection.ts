@@ -5,12 +5,19 @@
 
 import { Tabulator, CellComponent, RowComponent, ColumnComponent } from '../types/tabulator.js';
 import { SelectionRange } from '../types/table.js';
+import { tsvRow } from './clipboard.js';
 
 export class CellSelection {
   private table: Tabulator;
   private selectedCells: Set<CellComponent> = new Set();
   private _selectionStart: CellComponent | null = null;
   private onSelectionChange?: (range: SelectionRange | null) => void;
+  private onDocumentClick = (e: MouseEvent): void => {
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest?.('.tabulator-cell')) {
+      this.clearSelection();
+    }
+  };
 
   constructor(table: Tabulator, onSelectionChange?: (range: SelectionRange | null) => void) {
     this.table = table;
@@ -32,12 +39,16 @@ export class CellSelection {
     });
 
     // Clear selection on table area click (outside cells)
-    document.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement;
-      if (!target.closest('.tabulator-cell')) {
-        this.clearSelection();
-      }
-    });
+    document.addEventListener('click', this.onDocumentClick);
+  }
+
+  /**
+   * Remove the document listener. Call when the table is redrawn or removed.
+   */
+  destroy(): void {
+    document.removeEventListener('click', this.onDocumentClick);
+    this.selectedCells.clear();
+    this._selectionStart = null;
   }
 
   /**
@@ -112,7 +123,7 @@ export class CellSelection {
         }
         return String(value || '');
       });
-      rows.push(values.join('\t'));
+      rows.push(tsvRow(values));
     }
 
     return rows.join('\n');

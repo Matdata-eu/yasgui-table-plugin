@@ -4,7 +4,7 @@
  * collapsed behind a "Copy" dropdown trigger button.
  */
 
-import { closeAllDropdowns, registerDropdown } from '../utils/dropdown-manager.js';
+import { closeAllDropdowns, registerDropdown, returnFocusIfInside, wireDisclosure } from '../utils/dropdown-manager.js';
 import { icon } from '../utils/icons.js';
 
 export interface ExportControlsConfig {
@@ -37,6 +37,12 @@ export class ExportControls {
     this.container.appendChild(this.triggerButton);
     this.container.appendChild(this.panel);
 
+    wireDisclosure(this.triggerButton, this.panel, {
+      label: 'Copy table',
+      isOpen: () => this.isOpen,
+      open: () => this.open(),
+      close: () => this.close(),
+    });
     registerDropdown(this);
   }
 
@@ -45,7 +51,6 @@ export class ExportControls {
     button.className = this.config.hostToolbar
       ? 'yasr_toolbarButton table-dropdown-trigger'
       : 'table-toggle-button table-dropdown-trigger';
-    button.setAttribute('aria-haspopup', 'true');
     button.setAttribute('aria-expanded', 'false');
     button.setAttribute('title', 'Copy table to clipboard');
     button.innerHTML = `<span>Copy</span>${icon('chevron-down', 12, 'table-dropdown-caret')}`;
@@ -59,7 +64,6 @@ export class ExportControls {
   private createPanel(): HTMLElement {
     const panel = document.createElement('div');
     panel.className = 'table-dropdown-panel';
-    panel.setAttribute('role', 'menu');
     panel.appendChild(this.createMarkdownButton());
     panel.appendChild(this.createCsvButton());
     panel.appendChild(this.createTsvButton());
@@ -108,6 +112,7 @@ export class ExportControls {
   }
 
   close(): void {
+    if (this.isOpen) returnFocusIfInside(this.panel, this.triggerButton);
     this.isOpen = false;
     this.panel.classList.remove('open');
     this.triggerButton.setAttribute('aria-expanded', 'false');

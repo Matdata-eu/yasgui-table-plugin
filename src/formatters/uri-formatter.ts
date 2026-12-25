@@ -81,7 +81,15 @@ export class UriFormatter {
       e.preventDefault();
       e.stopPropagation();
       if (this.callbacks.onUriContextMenu) {
-        this.callbacks.onUriContextMenu(uri, e.clientX, e.clientY);
+        // Opened from the keyboard (Menu key, Shift+F10) the event has no
+        // pointer position: place the menu under the link.
+        let { clientX: x, clientY: y } = e;
+        if (x === 0 && y === 0) {
+          const rect = link.getBoundingClientRect();
+          x = rect.left;
+          y = rect.bottom;
+        }
+        this.callbacks.onUriContextMenu(uri, x, y);
       }
     });
 

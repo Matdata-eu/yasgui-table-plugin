@@ -153,6 +153,16 @@ describe('TableRenderer Integration', () => {
       dataColumns.forEach((c: any) => expect(c.headerSortTristate).toBe(true));
     });
 
+    it('sizes the # column for the largest row number (#73)', () => {
+      const { rowNumberColumnWidth } = jest.requireActual('../../src/table-renderer');
+      expect(rowNumberColumnWidth(10)).toBe(60);
+      expect(rowNumberColumnWidth(19999)).toBeGreaterThan(60);
+      expect(rowNumberColumnWidth(1000000)).toBeGreaterThan(rowNumberColumnWidth(19999));
+      new TableRenderer(config).render(container, sampleResults);
+      const rowNum = lastTabulatorOptions().columns.find((c: any) => c.field === '_rowNum');
+      expect(rowNum.resizable).toBe(true);
+    });
+
     it('reports a cleared sort when Tabulator sorts by nothing (#68)', () => {
       const onSortChange = jest.fn();
       const renderer = new TableRenderer(config, undefined, onSortChange);
@@ -428,6 +438,47 @@ describe('TableRenderer Integration', () => {
       const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
       el.dispatchEvent(event);
       expect(onUriContextMenu).toHaveBeenCalledWith(longUri, expect.any(Number), expect.any(Number));
+    });
+  });
+
+  describe('search matches what is shown (#72)', () => {
+    const XSD = 'http://www.w3.org/2001/XMLSchema#';
+    const results: SparqlResults = {
+      head: { vars: ['place', 'label', 'amount'] },
+      results: { bindings: [] },
+    };
+    const row = {
+      _id: 0,
+      _rowNum: 1,
+      place: { type: 'uri' as const, value: 'http://example.org/NL' },
+      label: { type: 'literal' as const, value: 'Netherlands', 'xml:lang': 'en' },
+      amount: { type: 'literal' as const, value: '2.718', datatype: XSD + 'decimal' },
+    };
+
+    function filterFor(term: string, displayConfig: Record<string, unknown> = {}): (data: any) => boolean {
+      config.displayConfig = { ...(config.displayConfig || {}), decimalPlaces: 2, ...displayConfig };
+      config.prefixMap = { ex: 'http://example.org/' };
+      const renderer = new TableRenderer(config);
+      const table: any = renderer.render(container, results);
+      table.getData = jest.fn().mockReturnValue([row]);
+      renderer.applySearchFilter(term);
+      return table.setFilter.mock.calls[table.setFilter.mock.calls.length - 1][0];
+    }
+
+    it('finds the rounded number on screen and the full value', () => {
+      expect(filterFor('2.72')(row)).toBe(true);
+      expect(filterFor('2.718')(row)).toBe(true);
+    });
+
+    it('finds an abbreviated IRI when IRIs are shown short', () => {
+      expect(filterFor('ex:NL', { uriDisplayMode: 'abbreviated' })(row)).toBe(true);
+      expect(filterFor('ex:NL', { uriDisplayMode: 'full' })(row)).toBe(false);
+    });
+
+    it('matches language tags only for a term that starts with @', () => {
+      expect(filterFor('en')(row)).toBe(false);
+      expect(filterFor('@en')(row)).toBe(true);
+      expect(filterFor('@fr')(row)).toBe(false);
     });
   });
 
