@@ -39,7 +39,7 @@
   "bugs": {
     "url": "https://github.com/Matdata-eu/yasgui-table-plugin/issues"
   },
-  "homepage": "https://github.com/Matdata-eu/yasgui-graph-plugin#readme",
+  "homepage": "https://github.com/Matdata-eu/yasgui-table-plugin#readme",
   "publishConfig": {
     "access": "public"
   },

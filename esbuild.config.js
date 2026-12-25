@@ -2,6 +2,7 @@
 const esbuild = require('esbuild');
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const postcss = require('postcss');
 const postcssImport = require('postcss-import');
@@ -80,9 +81,44 @@ const buildConfigs = [
   },
 ];
 
-// TypeScript declaration content
-const typeDeclaration = `declare module '@matdata/yasgui-table-plugin';
+// TypeScript declarations: emitted by tsc into dist/types, with an entry
+// point at dist/index.d.ts (package.json "types").
+const typeDeclaration = `export { default } from './types/index';
+export * from './types/index';
 `;
+
+function emitDeclarations() {
+  const outDir = path.join(__dirname, 'dist', 'types');
+  fs.rmSync(outDir, { recursive: true, force: true });
+  execFileSync(
+    process.execPath,
+    [
+      require.resolve('typescript/bin/tsc'),
+      'src/index.ts',
+      '--declaration',
+      '--emitDeclarationOnly',
+      '--outDir', outDir,
+      '--skipLibCheck',
+      '--target', 'es2020',
+      '--module', 'esnext',
+      '--moduleResolution', 'bundler',
+      '--esModuleInterop',
+    ],
+    { stdio: 'inherit' }
+  );
+  // Side-effect imports of the stylesheet mean nothing to consumers' types
+  const strip = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) strip(file);
+      else if (file.endsWith('.d.ts')) {
+        const text = fs.readFileSync(file, 'utf8').replace(/^import '[^']+\.css';\r?\n/gm, '');
+        fs.writeFileSync(file, text);
+      }
+    }
+  };
+  strip(outDir);
+}
 
 // Build all formats
 Promise.all(buildConfigs.map(config => esbuild.build(config)))
@@ -101,6 +137,7 @@ Promise.all(buildConfigs.map(config => esbuild.build(config)))
     ]).process(cssContent, { from: 'styles/index.css' })
       .then((cssResult) => {
         fs.writeFileSync('dist/yasgui-table-plugin.css', cssResult.css);
+        emitDeclarations();
         fs.writeFileSync(path.join(distDir, 'index.d.ts'), typeDeclaration);
 
         console.log('✅ Build complete:');

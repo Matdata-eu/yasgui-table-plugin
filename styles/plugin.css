@@ -344,3 +344,9 @@ mark {
 .yasgui-table-plugin mark {
   border-radius: 3px;
 }
+
+/* Legacy yasgui gives the results element no height: the table brings its own */
+.yasgui-table-plugin.yasgui-table-plugin--own-height {
+  position: relative;
+  height: min(600px, 80vh);
+}
