@@ -6,6 +6,7 @@
 import { SparqlBinding } from '../types/sparql';
 import { CellComponent } from '../types/tabulator';
 import { icon } from '../utils/icons';
+import { parseDecimal, toFixedDecimal } from '../utils/decimal';
 
 /** XSD datatypes that support fraction-digit formatting */
 const DECIMAL_DATATYPES = new Set([
@@ -110,17 +111,21 @@ export class LiteralFormatter {
       return binding.value;
     }
 
-    const num = Number(binding.value);
-    if (!Number.isFinite(num)) {
+    // Round the digits as written: going through a JavaScript number would
+    // change values with more than ~16 digits, and 1.005 would become 1.00.
+    const parts = parseDecimal(binding.value);
+    if (!parts) {
       return binding.value;
     }
 
-    const fixed = num.toFixed(this.decimalPlaces);
-    if (Number(fixed) === num) return fixed;
+    const { text: fixed, exact } = toFixedDecimal(parts, this.decimalPlaces);
+    if (exact) return fixed;
     // Digits left after rounding, leading zeros aside: none in "0.00", one in "0.01".
     const digits = fixed.replace(/[^0-9]/g, '').replace(/^0+/, '').length;
     const wanted = Math.min(SIGNIFICANT_DIGITS, Math.max(1, this.decimalPlaces));
-    return digits >= wanted ? fixed : String(Number(num.toPrecision(SIGNIFICANT_DIGITS)));
+    if (digits >= wanted) return fixed;
+    const num = Number(binding.value);
+    return Number.isFinite(num) ? String(Number(num.toPrecision(SIGNIFICANT_DIGITS))) : fixed;
   }
 
   /**

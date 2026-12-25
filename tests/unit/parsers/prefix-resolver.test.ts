@@ -22,9 +22,16 @@ describe('PrefixResolver', () => {
       expect(result).toBe('custom:term');
     });
 
-    it('should return local name if no matching prefix', () => {
-      const result = resolver.abbreviate('http://unknown.org/resource');
-      expect(result).toBe('resource');
+    it('drops only the scheme when no prefix matches, so different IRIs stay apart (#72)', () => {
+      expect(resolver.abbreviate('http://unknown.org/resource')).toBe('unknown.org/resource');
+      expect(resolver.abbreviate('https://dbpedia.org/sparql')).toBe('dbpedia.org/sparql');
+      expect(resolver.abbreviate('https://query.wikidata.org/sparql')).toBe('query.wikidata.org/sparql');
+      expect(resolver.abbreviate('urn:isbn:123')).toBe('urn:isbn:123');
+    });
+
+    it('uses the longest matching namespace', () => {
+      const overlapping = new PrefixResolver({ ex: 'http://example.org/', exv: 'http://example.org/vocab/' });
+      expect(overlapping.abbreviate('http://example.org/vocab/term')).toBe('exv:term');
     });
 
     it('should handle URIs with fragments', () => {
@@ -169,9 +176,9 @@ describe('PrefixResolver', () => {
       expect(resolver.abbreviate('http://example.org')).toBe('example.org');
     });
 
-    it('should extract local name from unknown namespace', () => {
+    it('keeps the path of an IRI in an unknown namespace', () => {
       const result = resolver.abbreviate('http://example.org/path/to/resource');
-      expect(result).toBe('resource');
+      expect(result).toBe('example.org/path/to/resource');
     });
   });
 });
