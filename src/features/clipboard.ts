@@ -3,6 +3,32 @@
  * Handles copying table data to clipboard in various formats
  */
 
+/**
+ * One TSV field. A value with a tab, a line break or a double quote is quoted
+ * (quotes doubled), as spreadsheets do when they copy such a cell, so pasting
+ * keeps it in one cell instead of adding rows or columns.
+ */
+export function tsvField(value: string): string {
+  if (/[\t\r\n"]/.test(value)) {
+    return `"${value.replace(/"/g, '""')}"`;
+  }
+  return value;
+}
+
+/** One TSV row. */
+export function tsvRow(values: string[]): string {
+  return values.map(tsvField).join('\t');
+}
+
+/**
+ * One Markdown table cell: `|` escaped, line breaks as <br>.
+ */
+export function markdownCell(value: string): string {
+  return value
+    .replace(/\|/g, '\\|')
+    .replace(/\r\n|\r|\n/g, '<br>');
+}
+
 export class ClipboardManager {
   /**
    * Copy text to clipboard
@@ -98,13 +124,13 @@ export class ClipboardManager {
 
     // Add headers if provided
     if (headers && headers.length > 0) {
-      rows.push(`| ${headers.join(' | ')} |`);
+      rows.push(`| ${headers.map(markdownCell).join(' | ')} |`);
       rows.push(`| ${headers.map(() => '---').join(' | ')} |`);
     }
 
     // Add data rows
     for (const row of data) {
-      rows.push(`| ${row.join(' | ')} |`);
+      rows.push(`| ${row.map(markdownCell).join(' | ')} |`);
     }
 
     return rows.join('\n');
@@ -137,7 +163,7 @@ export class ClipboardManager {
     return values
       .map((value) => {
         // Quote if contains comma, quote, or newline
-        if (value.includes(',') || value.includes('"') || value.includes('\n')) {
+        if (/[,"\r\n]/.test(value)) {
           // Escape quotes by doubling them
           const escaped = value.replace(/"/g, '""');
           return `"${escaped}"`;
@@ -155,12 +181,12 @@ export class ClipboardManager {
 
     // Add headers if provided
     if (headers && headers.length > 0) {
-      rows.push(headers.join('\t'));
+      rows.push(tsvRow(headers));
     }
 
     // Add data rows
     for (const row of data) {
-      rows.push(row.join('\t'));
+      rows.push(tsvRow(row));
     }
 
     return rows.join('\n');
