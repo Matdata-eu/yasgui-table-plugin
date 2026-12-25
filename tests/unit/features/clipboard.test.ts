@@ -162,8 +162,8 @@ describe('ClipboardManager', () => {
       
       const result = clipboardManager.formatAsMarkdown(data);
       
-      // Markdown pipes are included without escaping
-      expect(result).toContain('value | with | pipes');
+      // Pipes are escaped so they don't start a new column (#71)
+      expect(result).toBe('| value \\| with \\| pipes |');
     });
 
     it('should handle cells with newlines', () => {
@@ -171,8 +171,12 @@ describe('ClipboardManager', () => {
       
       const result = clipboardManager.formatAsMarkdown(data);
       
-      // Should contain the data
-      expect(result).toContain('line1');
+      // A line break would end the table row: written as <br> (#71)
+      expect(result).toBe('| line1<br>line2 |');
+    });
+
+    it('escapes pipes and line breaks in headers too', () => {
+      expect(clipboardManager.formatAsMarkdown([['x']], ['a|b'])).toBe('| a\\|b |\n| --- |\n| x |');
     });
   });
 
@@ -206,12 +210,10 @@ describe('ClipboardManager', () => {
       expect(result).toBe('');
     });
 
-    it('should preserve tabs in cell values', () => {
-      const data = [['value\twith\ttabs']];
-      
-      const result = clipboardManager.formatAsTSV(data);
-      
-      expect(result).toContain('\t'); // Should preserve tabs
+    it('quotes a value with tabs, line breaks or quotes so it stays one cell (#71)', () => {
+      const data = [['value\twith\ttabs', 'line1\nline2', 'say "hi"', 'plain']];
+      const result = clipboardManager.formatAsTSV(data, ['a', 'b', 'c', 'd']);
+      expect(result).toBe('a\tb\tc\td\n"value\twith\ttabs"\t"line1\nline2"\t"say ""hi"""\tplain');
     });
   });
 });
