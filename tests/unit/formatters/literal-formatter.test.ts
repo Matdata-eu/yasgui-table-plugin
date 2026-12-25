@@ -259,6 +259,13 @@ describe('LiteralFormatter', () => {
       ['0', 2, '0.00'],
       ['1.5E-9', 10, '0.0000000015'],
       ['15.243611539', 2, '15.24'],
+      // Rounded on the digits as written, not through a JavaScript number (#72)
+      ['12345678901234567.89', 2, '12345678901234567.89'],
+      ['1.005', 2, '1.01'],
+      ['-1.005', 2, '-1.01'],
+      ['2599093.318', 15, '2599093.318000000000000'],
+      ['9.999', 2, '10.00'],
+      ['1.5E3', 2, '1500.00'],
     ])('should not round %s away with %i fraction digits', (value, places, shown) => {
       const formatter = new LiteralFormatter(false, places);
       const cell = createMockCell({ type: 'literal', value, datatype: `${XSD}decimal` });

@@ -25,25 +25,25 @@ export class PrefixResolver {
   }
 
   /**
-   * Abbreviate URI using known prefixes
+   * Abbreviate URI using known prefixes. The longest matching namespace
+   * wins, so overlapping namespaces get the most specific prefix. Without a
+   * matching prefix only the http(s):// scheme is dropped: keeping just the
+   * last path segment made different IRIs look the same (e.g. every SPARQL
+   * endpoint read "sparql").
    */
   abbreviate(uri: string): string {
+    let best: [string, string] | null = null;
     for (const [prefix, namespace] of Object.entries(this.prefixMap)) {
-      if (uri.startsWith(namespace)) {
-        return `${prefix}:${uri.substring(namespace.length)}`;
+      if (namespace && uri.startsWith(namespace) && (!best || namespace.length > best[1].length)) {
+        best = [prefix, namespace];
       }
     }
-
-    // Fallback: extract local name from URI
-    const lastHash = uri.lastIndexOf('#');
-    const lastSlash = uri.lastIndexOf('/');
-    const splitIndex = Math.max(lastHash, lastSlash);
-
-    if (splitIndex > 0) {
-      return uri.substring(splitIndex + 1);
+    if (best) {
+      return `${best[0]}:${uri.substring(best[1].length)}`;
     }
 
-    return uri;
+    const withoutScheme = uri.replace(/^https?:\/\//i, '');
+    return withoutScheme || uri;
   }
 
   /**

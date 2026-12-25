@@ -32,14 +32,14 @@ describe('UriFormatter', () => {
       expect((result as HTMLElement).textContent).toBe('rdf:type');
     });
 
-    it('should return local name for unknown prefix', () => {
+    it('should drop only the scheme for an unknown prefix', () => {
       const prefixResolver = new PrefixResolver();
       const formatter = new UriFormatter(prefixResolver, 'abbreviated');
       const cell = createMockCell({ type: 'uri', value: 'http://example.org/unknown' });
       
       const result = formatter.format(cell);
       
-      expect((result as HTMLElement).textContent).toBe('unknown');
+      expect((result as HTMLElement).textContent).toBe('example.org/unknown');
     });
   });
 
