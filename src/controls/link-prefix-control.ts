@@ -39,6 +39,7 @@ export class LinkPrefixControl {
     this.applyButton = this.createApplyButton();
     this.clearButton = this.createClearButton();
     this.panelEl = this.createPanel();
+    this.toggleButton.setAttribute('aria-controls', this.panelEl.id);
 
     this.container.appendChild(this.toggleButton);
     this.container.appendChild(this.panelEl);
@@ -57,7 +58,8 @@ export class LinkPrefixControl {
   private createToggleButton(): HTMLButtonElement {
     const btn = document.createElement('button');
     btn.className = this.config.hostToolbar ? 'yasr_toolbarButton' : 'table-toggle-button';
-    btn.setAttribute('aria-label', 'Configure URI link prefix');
+    // The visible text ("Link: default" / "Link: custom") is the name
+    btn.setAttribute('aria-expanded', 'false');
     btn.addEventListener('click', () => this.togglePanel());
     return btn;
   }
@@ -73,7 +75,9 @@ export class LinkPrefixControl {
       if (e.key === 'Enter') {
         this.applyPrefix();
       } else if (e.key === 'Escape') {
+        e.stopPropagation();
         this.closePanel();
+        this.toggleButton.focus();
       }
     });
     return input;
@@ -100,7 +104,16 @@ export class LinkPrefixControl {
   private createPanel(): HTMLElement {
     const panel = document.createElement('div');
     panel.className = 'table-link-prefix-panel';
-    panel.setAttribute('aria-label', 'URI link prefix configuration');
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', 'Link prefix');
+    panel.id = `yasgui-table-link-prefix-${Math.random().toString(36).slice(2, 10)}`;
+    panel.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        this.closePanel();
+        this.toggleButton.focus();
+      }
+    });
     panel.style.display = 'none';
 
     const label = document.createElement('span');
@@ -119,6 +132,7 @@ export class LinkPrefixControl {
   private togglePanel(): void {
     this.panelVisible = !this.panelVisible;
     this.panelEl.style.display = this.panelVisible ? 'flex' : 'none';
+    this.toggleButton.setAttribute('aria-expanded', String(this.panelVisible));
     if (this.panelVisible) {
       // Sync input with current prefix value
       this.inputEl.value = this.config.prefix;
@@ -129,6 +143,7 @@ export class LinkPrefixControl {
   private closePanel(): void {
     this.panelVisible = false;
     this.panelEl.style.display = 'none';
+    this.toggleButton.setAttribute('aria-expanded', 'false');
   }
 
   private applyPrefix(): void {
@@ -156,9 +171,9 @@ export class LinkPrefixControl {
     } else {
       this.toggleButton.classList.remove('active');
     }
-    if (this.config.hostToolbar) {
-      this.toggleButton.setAttribute('aria-pressed', this.config.prefix ? 'true' : 'false');
-    }
+    // Styled as active in the host toolbar by class: aria-pressed would make
+    // it a toggle button, while it opens a panel (aria-expanded).
+    this.toggleButton.classList.toggle('is-active', !!this.config.prefix);
     this.toggleButton.title = this.config.prefix
       ? `URI prefix: ${this.config.prefix}`
       : 'Set a custom URL prefix for URI links';

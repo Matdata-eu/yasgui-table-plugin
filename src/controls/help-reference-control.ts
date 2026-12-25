@@ -71,6 +71,8 @@ export class HelpReferenceControl {
   private container: HTMLElement;
   private modal: HTMLElement | null = null;
   private backdrop: HTMLElement | null = null;
+  /** Element that had focus when the dialog opened; focus returns to it. */
+  private opener: HTMLElement | null = null;
   private config: HelpReferenceControlConfig;
 
   constructor(config: HelpReferenceControlConfig = {}) {
@@ -104,6 +106,7 @@ export class HelpReferenceControl {
   private openModal(): void {
     // Prevent duplicate modals
     if (this.modal) return;
+    this.opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     this.backdrop = document.createElement('div');
     this.backdrop.className = 'table-modal-backdrop';
@@ -114,6 +117,7 @@ export class HelpReferenceControl {
     this.modal.setAttribute('role', 'dialog');
     this.modal.setAttribute('aria-modal', 'true');
     this.modal.setAttribute('aria-labelledby', 'table-help-modal-title');
+    this.modal.setAttribute('tabindex', '-1');
     this.modal.addEventListener('click', (e) => e.stopPropagation());
 
     // Header
@@ -192,11 +196,29 @@ export class HelpReferenceControl {
       this.modal = null;
     }
     document.removeEventListener('keydown', this.handleEscape);
+    // Put focus back where it was (the help button) instead of on the page
+    const opener = this.opener;
+    this.opener = null;
+    if (opener && opener.isConnected) opener.focus();
   }
 
   private handleEscape = (e: KeyboardEvent): void => {
     if (e.key === 'Escape') {
+      e.stopPropagation();
       this.closeModal();
+    } else if (e.key === 'Tab' && this.modal) {
+      // Keep focus inside the dialog
+      const focusable = Array.from(this.modal.querySelectorAll<HTMLElement>('button, [href], [tabindex]:not([tabindex="-1"])'));
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     }
   };
 

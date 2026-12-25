@@ -59,12 +59,16 @@ class TablePlugin {
   private exportControls: ExportControls | null = null;
   private describeAbortController: AbortController | null = null;
   private uriContextMenu: HTMLElement | null = null;
+  /** Removes the listeners of the open URI menu. */
+  private uriContextMenuCleanup: (() => void) | null = null;
   private linkPrefixControl: LinkPrefixControl | null = null;
   private helpReferenceControl: HelpReferenceControl | null = null;
   private cellSelection: CellSelection | null = null;
   private clipboardManager: ClipboardManager | null = null;
   private eventHandlers: Map<string, EventHandler[]> = new Map();
   private themeObserverCleanup: (() => void) | null = null;
+  /** The document keydown listener (copy, Escape); one per plugin. */
+  private keydownHandler: ((e: KeyboardEvent) => void) | null = null;
   /** The result the table was last drawn for, to tell a new result from a redraw. */
   private drawnResults: SparqlResults | null = null;
   /** Elements this plugin put into the yasr plugin toolbar slot (host API). */
@@ -75,7 +79,10 @@ class TablePlugin {
     this.helpReference = 'https://yasgui-doc.matdata.eu/docs/user-guide#table-plugin';
     
     // Get plugin config from yasr.config if available
-    const pluginConfig = (yasr.config as any)?.pluginsOptions?.['Table'] as TabulatorPluginConfig | undefined;
+    // MatGUI registers the plugin as "Table"; in legacy yasgui it takes the
+    // place of the built-in "table": read the options under either name.
+    const pluginsOptions = (yasr.config as any)?.pluginsOptions;
+    const pluginConfig = (pluginsOptions?.['Table'] ?? pluginsOptions?.['table']) as TabulatorPluginConfig | undefined;
     this.config = { ...DEFAULT_CONFIG, ...pluginConfig };
 
     // Validate and merge config (deep-merge displayConfig so partial user config
@@ -124,6 +131,8 @@ class TablePlugin {
         } else {
           content = String(value || '');
         }
+        // Nothing to show for an unbound or empty cell
+        if (!content) return;
         this.contentModal?.show(content, 'Cell content');
         this.emit('cellDoubleClick', { content });
       },
@@ -196,6 +205,10 @@ class TablePlugin {
    * Renders the table visualization
    */
   async draw(_persistentConfig?: PersistentConfig): Promise<void> {
+    // A display setting redraws the table: keep View settings open, with
+    // focus where it was, instead of closing it on every toggle.
+    const reopenDisplay = this.displayControls?.isOpenNow() ? this.displayControls.getFocusedItemIndex() : null;
+
     // yasr empties its toolbar slot before it calls draw(), but the plugin also
     // redraws itself (e.g. after a display setting changed): drop our own items.
     this.removeHostToolbarItems();
@@ -390,7 +403,8 @@ class TablePlugin {
         // Initialize clipboard manager
         this.clipboardManager = new ClipboardManager();
 
-        // Initialize cell selection
+        // Initialize cell selection (dropping the one of the previous draw)
+        this.cellSelection?.destroy();
         this.cellSelection = new CellSelection(this.table, (range) => {
           this.emit('selectionChange', { range });
         });
@@ -429,6 +443,17 @@ class TablePlugin {
     if (resultsEl) {
       resultsEl.innerHTML = '';
       resultsEl.appendChild(container);
+    }
+
+    // The plugin fills its results element, which MatGUI gives a height.
+    // Legacy yasgui doesn't: the element is 0px high and no rows show. Give
+    // the table its own height there.
+    if (resultsEl && !getHostToolbar(this.yasr) && resultsEl.getClientRects().length > 0 && resultsEl.clientHeight === 0) {
+      container.classList.add('yasgui-table-plugin--own-height');
+    }
+
+    if (reopenDisplay !== null && this.displayControls?.getElement().isConnected) {
+      this.displayControls.restoreOpen(reopenDisplay);
     }
   }
 
@@ -503,6 +528,10 @@ class TablePlugin {
    * Cleanup method called when plugin is destroyed
    */
   destroy(): void {
+    this.detachKeyboardHandlers();
+    this.cellSelection?.destroy();
+    this.cellSelection = null;
+
     // Cleanup theme observer
     if (this.themeObserverCleanup) {
       this.themeObserverCleanup();
@@ -998,29 +1027,59 @@ class TablePlugin {
   }
 
   /**
-   * Attach keyboard handlers for copy operations
+   * Attach the keyboard handler for copy and Escape. It is added to the
+   * document once per plugin, not once per draw, and removed in destroy().
    */
   private attachKeyboardHandlers(): void {
-    document.addEventListener('keydown', (e: KeyboardEvent) => {
-      // Ctrl+C or Cmd+C
-      if ((e.ctrlKey || e.metaKey) && e.key === 'c') {
-        if (this.cellSelection?.hasSelection()) {
-          e.preventDefault();
-          const text = this.cellSelection.getSelectionAsText();
-          this.clipboardManager?.copyToClipboard(text).then((success) => {
-            if (success) {
-              this.emit('clipboardCopy', { format: 'tsv', success: true });
-            }
-          });
-        }
+    if (this.keydownHandler) return;
+    this.keydownHandler = (e: KeyboardEvent) => this.handleKeydown(e);
+    document.addEventListener('keydown', this.keydownHandler);
+  }
+
+  private detachKeyboardHandlers(): void {
+    if (!this.keydownHandler) return;
+    document.removeEventListener('keydown', this.keydownHandler);
+    this.keydownHandler = null;
+  }
+
+  /**
+   * Whether a key press may act on the selected cells: the table is on the
+   * page, focus is not in a text field (or an editor), and the user
+   * has not selected text with the mouse, which the browser copies itself.
+   */
+  private ownsKeyboard(): boolean {
+    if (!this.cellSelection?.hasSelection()) return false;
+    if (!this.container || !this.container.isConnected) return false;
+    const active = document.activeElement as HTMLElement | null;
+    if (active) {
+      const tag = active.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || active.isContentEditable) {
+        return false;
       }
-      // Escape to clear selection
-      else if (e.key === 'Escape') {
-        if (this.cellSelection?.hasSelection()) {
-          this.clearSelection();
+    }
+    const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    if (selection && !selection.isCollapsed && selection.toString() !== '') return false;
+    return true;
+  }
+
+  private handleKeydown(e: KeyboardEvent): void {
+    // Ctrl+C or Cmd+C
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === 'c' || e.key === 'C') && !e.shiftKey) {
+      if (!this.ownsKeyboard() || !this.cellSelection) return;
+      e.preventDefault();
+      const text = this.cellSelection.getSelectionAsText();
+      this.clipboardManager?.copyToClipboard(text).then((success) => {
+        if (success) {
+          this.emit('clipboardCopy', { format: 'tsv', success: true });
         }
+      });
+    }
+    // Escape to clear selection
+    else if (e.key === 'Escape') {
+      if (this.ownsKeyboard()) {
+        this.clearSelection();
       }
-    });
+    }
   }
 
   /**
@@ -1066,6 +1125,9 @@ class TablePlugin {
    */
   private handleUriContextMenu(uri: string, x: number, y: number): void {
     this.removeUriContextMenu();
+    // Focus returns here when the menu closes from the keyboard (the link,
+    // when the menu was opened with the Menu key or Shift+F10).
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 
     const menu = document.createElement('div');
     menu.className = 'table-uri-context-menu';
@@ -1160,17 +1222,64 @@ class TablePlugin {
       menu.style.top = `${Math.max(0, window.innerHeight - rect.height - 4)}px`;
     }
 
-    // Close menu on click outside
+    // Keyboard: focus moves into the menu, arrows/Home/End move between the
+    // items, Escape and Tab close it (focus goes back to the link).
+    const items = (): HTMLButtonElement[] =>
+      Array.from(menu.querySelectorAll<HTMLButtonElement>('.table-uri-context-menu-item:not([disabled])'));
+    const closeAndRefocus = () => {
+      this.removeUriContextMenu();
+      if (opener && opener.isConnected && opener !== document.body) opener.focus();
+    };
+    menu.addEventListener('keydown', (e: KeyboardEvent) => {
+      const list = items();
+      const index = list.indexOf(document.activeElement as HTMLButtonElement);
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        list[(index + 1) % list.length]?.focus();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        list[(index - 1 + list.length) % list.length]?.focus();
+      } else if (e.key === 'Home') {
+        e.preventDefault();
+        list[0]?.focus();
+      } else if (e.key === 'End') {
+        e.preventDefault();
+        list[list.length - 1]?.focus();
+      } else if (e.key === 'Escape' || e.key === 'Tab') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAndRefocus();
+      }
+    });
+    items()[0]?.focus();
+
+    // Close menu on click outside, and when the page or the table scrolls
+    // (the menu is fixed and would stay behind).
     const closeOnClickOutside = (e: MouseEvent) => {
       if (!menu.contains(e.target as Node)) {
         this.removeUriContextMenu();
       }
     };
+    const closeOnScroll = (e: Event) => {
+      const target = e.target;
+      if (!(target instanceof Node) || !menu.contains(target)) this.removeUriContextMenu();
+    };
+    const closeOnEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeAndRefocus();
+    };
 
     // Use setTimeout so the current click that opened the menu doesn't close it
-    setTimeout(() => {
-      document.addEventListener('click', closeOnClickOutside, { once: true });
+    const timer = setTimeout(() => {
+      document.addEventListener('click', closeOnClickOutside);
     }, 0);
+    window.addEventListener('scroll', closeOnScroll, true);
+    document.addEventListener('keydown', closeOnEscape);
+    this.uriContextMenuCleanup = () => {
+      clearTimeout(timer);
+      document.removeEventListener('click', closeOnClickOutside);
+      window.removeEventListener('scroll', closeOnScroll, true);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
   }
 
   /**
@@ -1195,6 +1304,10 @@ class TablePlugin {
    * Remove the URI context menu from the DOM.
    */
   private removeUriContextMenu(): void {
+    if (this.uriContextMenuCleanup) {
+      this.uriContextMenuCleanup();
+      this.uriContextMenuCleanup = null;
+    }
     if (this.uriContextMenu) {
       this.uriContextMenu.remove();
       this.uriContextMenu = null;
@@ -1283,6 +1396,49 @@ class TablePlugin {
   }
 
   /**
+   * The endpoint of the tab, read from yasr's plain query link (legacy yasgui
+   * has no other way to tell it).
+   */
+  private getEndpoint(): string | undefined {
+    const getLink = (this.yasr.config as any)?.getPlainQueryLinkToEndpoint;
+    if (typeof getLink !== 'function') return undefined;
+    try {
+      const link: string | undefined = getLink();
+      if (!link) return undefined;
+      const queryIndex = link.indexOf('?');
+      return queryIndex < 0 ? link : link.slice(0, queryIndex);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Run a query in the background: through yasr when it can (MatGUI, with
+   * the tab's authentication and settings), otherwise (legacy yasgui) with a
+   * plain request to the tab's endpoint.
+   */
+  private async executeBackgroundQuery(query: string, accept: string, signal: AbortSignal): Promise<unknown> {
+    if (this.yasr.executeQuery) {
+      return this.yasr.executeQuery(query, { acceptHeader: accept, signal });
+    }
+    const endpoint = this.getEndpoint();
+    if (!endpoint) throw new Error('The endpoint of this tab is unknown');
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { Accept: accept, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ query }).toString(),
+      signal,
+      mode: 'cors',
+    });
+    if (!response.ok) {
+      const error = new Error(`HTTP ${response.status} from ${endpoint}`) as Error & { response?: Response };
+      error.response = response;
+      throw error;
+    }
+    return response;
+  }
+
+  /**
    * Show the triples where `uri` is the subject or the object.
    *
    * With the yasr host API this opens the shared describe panel
@@ -1297,8 +1453,8 @@ class TablePlugin {
       return this.describeWithHost(uri, direction, newHistory);
     }
 
-    if (!this.yasr.executeQuery) {
-      this.showNotification('Background query execution is not available', 'error');
+    if (!this.yasr.executeQuery && !this.getEndpoint()) {
+      this.showNotification('The endpoint of this tab is unknown: the triples cannot be fetched', 'error');
       return;
     }
 
@@ -1320,10 +1476,7 @@ class TablePlugin {
     this.describeModal?.showLoading(uri, view);
 
     try {
-      const response = await this.yasr.executeQuery(query, {
-        acceptHeader: 'text/turtle',
-        signal: controller.signal,
-      });
+      const response = await this.executeBackgroundQuery(query, 'text/turtle', controller.signal);
 
       if (controller.signal.aborted) {
         return;

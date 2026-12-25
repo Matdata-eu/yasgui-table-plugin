@@ -271,7 +271,7 @@ describe('toolbar', () => {
       expect(panel.textContent).toContain('URI: full');
     });
 
-    it('marks the link prefix button pressed when a prefix is set', async () => {
+    it('marks the link prefix button active when a prefix is set', async () => {
       const yasr = hostYasr();
       yasr.config.pluginsOptions.Table.displayConfig = { uriLinkPrefix: 'https://browse.example/?uri=' };
       const plugin = new TablePlugin(yasr);
@@ -281,7 +281,10 @@ describe('toolbar', () => {
       const link = Array.from(slot.querySelectorAll<HTMLButtonElement>('.yasr_toolbarButton')).find((b) =>
         b.textContent?.startsWith('Link')
       )!;
-      expect(link.getAttribute('aria-pressed')).toBe('true');
+      // Active by class: it opens a panel, so it carries aria-expanded, not aria-pressed (#75)
+      expect(link.classList.contains('is-active')).toBe(true);
+      expect(link.hasAttribute('aria-pressed')).toBe(false);
+      expect(link.getAttribute('aria-expanded')).toBe('false');
     });
 
     it('does not duplicate its controls when it redraws itself', async () => {
