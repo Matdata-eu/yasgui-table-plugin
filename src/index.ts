@@ -4,9 +4,25 @@
  */
 import TablePlugin from './TablePlugin.js';
 
+interface YasguiGlobal {
+  Yasr?: {
+    registerPlugin(name: string, plugin: unknown): void;
+    plugins?: Record<string, unknown>;
+  };
+}
+
 // Auto-register plugin if Yasgui is available (UMD global)
-if (typeof window !== 'undefined' && window.Yasgui && window.Yasgui.Yasr) {
-  window.Yasgui.Yasr.registerPlugin('Table', TablePlugin);
+const globalYasgui =
+  typeof window !== 'undefined' ? (window as unknown as { Yasgui?: YasguiGlobal }).Yasgui : undefined;
+if (globalYasgui && globalYasgui.Yasr) {
+  const yasrGlobal = globalYasgui.Yasr;
+  // Legacy yasgui (@zazuko/yasgui, @triply/yasgui) has its own "table" plugin.
+  // Take its place instead of adding a second tab with the same label.
+  if (yasrGlobal.plugins && 'table' in yasrGlobal.plugins && !('Table' in yasrGlobal.plugins)) {
+    yasrGlobal.registerPlugin('table', TablePlugin);
+  } else {
+    yasrGlobal.registerPlugin('Table', TablePlugin);
+  }
 }
 
 export default TablePlugin;

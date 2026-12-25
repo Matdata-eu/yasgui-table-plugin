@@ -3,7 +3,6 @@
  */
 
 import { SparqlBinding } from './sparql';
-import { ColumnDefinition } from './tabulator';
 
 export interface TableRow {
   _id: string; // Unique row identifier
@@ -12,7 +11,13 @@ export interface TableRow {
   [varName: string]: string | number | boolean | SparqlBinding | undefined;
 }
 
-export interface TableColumn extends ColumnDefinition {
+/**
+ * A table column (a Tabulator column definition). Declared here without
+ * Tabulator's own types, so the published declarations need no types for
+ * tabulator-tables.
+ */
+export interface TableColumn {
+  [option: string]: unknown;
   field: string;
   title: string;
   width?: number;

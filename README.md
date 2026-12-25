@@ -16,7 +16,7 @@ High-performance YASGUI plugin for rendering SPARQL SELECT results in an interac
 - 📥 **YASR Integration** - Integrated with YASR's download interface for CSV export
 - 💬 **Tooltips** - Hover over any cell to view full content
 - 🔔 **Notifications** - Visual feedback for copy operations
-- ♿ **Accessible** - WCAG AA compliant with keyboard navigation
+- ♿ **Accessible** - Keyboard access throughout: Tab to a column header and press Enter or Space to sort; on an IRI, the Menu key or Shift+F10 opens the URI menu (arrow keys, Escape); toolbar dropdowns open with Enter or Arrow Down and close with Escape, back on their button
 - 🎯 **SPARQL-Aware** - Proper rendering of URIs, literals, datatypes, and blank nodes with prefix support from YASR
 - 🧠 **Smart Formatters** - Auto-format cells by XSD datatype (e.g. `xsd:boolean` → check / cross icon) and variable name suffix conventions (e.g. `*stars`, `*percent`, `*image`, `*color`, `*description`). A `*percent` cell shows its real value next to a bar that is clamped to 0-100; `*stars` shows stars only for values from 0 to 5, other values as they are
 - **Decimal Places** - Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals via the Display dropdown (View settings in newer MatGUI) or `displayConfig.decimalPlaces` (leave unset for raw values). A small number that would round away keeps three significant digits: `0.000123456` shows as `0.000123`, not `0.00`
@@ -41,48 +41,62 @@ npm install @matdata/yasgui-table-plugin
 
 ## Quick Start
 
+### MatGUI (`@matdata/yasgui`)
+
+MatGUI already bundles the table plugin. To use a newer version of it, register it under the same name, `Table`:
+
 ```javascript
-import Yasgui from '@yasgui/yasgui';
+import Yasgui from '@matdata/yasgui';
 import TablePlugin from '@matdata/yasgui-table-plugin';
-import '@yasgui/yasgui/build/yasgui.min.css';
+import '@matdata/yasgui/build/yasgui.min.css';
 import '@matdata/yasgui-table-plugin/dist/yasgui-table-plugin.css';
 
-// Register the plugin
-Yasgui.Yasr.plugins.table = TablePlugin;
+Yasgui.Yasr.registerPlugin('Table', TablePlugin);
 
-// Create YASGUI instance
 const yasgui = new Yasgui(document.getElementById('yasgui'), {
   requestConfig: { endpoint: 'https://dbpedia.org/sparql' },
-  yasqe: { value: 'SELECT * WHERE { ?s ?p ?o } LIMIT 100' }
 });
 ```
+
+With the CDN build, loading the script after MatGUI registers the plugin by itself.
+
+### Legacy yasgui (`@zazuko/yasgui`, `@triply/yasgui`)
+
+Load the plugin's script and stylesheet after yasgui. It registers itself in place of the built-in `table` plugin, so there is one Table tab. With a bundler, do the same by hand:
+
+```javascript
+Yasgui.Yasr.registerPlugin('table', TablePlugin);
+```
+
+Legacy yasgui gives the results area no height; the table then takes its own (600px, at most 80% of the window). Legacy yasr can't run background queries, so Ctrl+click on an IRI sends the query for its triples straight to the tab's endpoint, without the tab's authentication or custom headers.
 
 ## Configuration
 
+Options are read from `pluginsOptions.Table` of the yasr configuration (`pluginsOptions.table` also works). Set them on the yasr defaults before creating yasgui:
+
 ```javascript
-const yasgui = new Yasgui(document.getElementById('yasgui'), {
-  yasr: {
-    pluginsOptions: {
-      table: {
-        displayConfig: {
-          uriDisplayMode: 'abbreviated',  // 'full' or 'abbreviated'
-          showDatatypes: true,            // Show datatype annotations
-          ellipsisMode: true,             // Truncate long cell content (default: on)
-          smartFormatters: true,          // Apply suffix-based formatters (default: on)
-          decimalPlaces: 2                // Fixed fraction digits for xsd:float/double/decimal (omit for raw values)
-        },
-        persistenceEnabled: true,         // Save display options, decimals, column widths and link prefix (not sort or search)
+Yasgui.Yasr.defaults.pluginsOptions = {
+  ...Yasgui.Yasr.defaults.pluginsOptions,
+  Table: {
+    displayConfig: {
+      uriDisplayMode: 'abbreviated',  // 'full' or 'abbreviated'
+      showDatatypes: true,            // Show datatype annotations
+      ellipsisMode: true,             // Truncate long cell content (default: on)
+      smartFormatters: true,          // Apply suffix-based formatters (default: on)
+      decimalPlaces: 2                // Fixed fraction digits for xsd:float/double/decimal (omit for raw values)
+    },
+    persistenceEnabled: true,         // Save display options, decimals, column widths and link prefix (not sort or search)
 
-        // Developer adapter: transform a URI into a custom href (overridden by user-set uriLinkPrefix)
-        uriHrefAdapter: (uri) => `https://browser.example.org/?uri=${encodeURIComponent(uri)}`,
+    // Developer adapter: transform a URI into a custom href (overridden by user-set uriLinkPrefix)
+    uriHrefAdapter: (uri) => `https://browser.example.org/?uri=${encodeURIComponent(uri)}`,
 
-        // Developer adapter: transform an entire binding set before rendering
-        bindingSetAdapter: (bindingSet) => bindingSet,
-      }
-    }
-  }
-});
+    // Developer adapter: transform an entire binding set before rendering
+    bindingSetAdapter: (bindingSet) => bindingSet,
+  },
+};
 ```
+
+The package ships TypeScript declarations: `TablePlugin` and the option types (`TabulatorPluginConfig`, `DisplayConfiguration`, ...) are typed.
 
 ## Compatibility with old and new MatGUI
 
@@ -92,7 +106,7 @@ never by version number, and falls back to its own UI when a feature is missing:
 
 | Feature | Newer MatGUI (`yasr.hostApi`) | Older MatGUI / plain yasr |
 |---|---|---|
-| Explore a resource (Ctrl+click, Ctrl+Shift+click, context menu) | `yasr.describe(iri, { direction: 'outgoing' \| 'incoming', source: 'Table' })` opens the shared describe panel | the plugin runs the query with `yasr.executeQuery()` and shows its own modal |
+| Explore a resource (Ctrl+click, Ctrl+Shift+click, context menu) | `yasr.describe(iri, { direction: 'outgoing' \| 'incoming', source: 'Table' })` opens the shared describe panel | the plugin runs the query with `yasr.executeQuery()` (legacy yasgui, which lacks it: a plain request to the tab's endpoint) and shows its own modal |
 | Toolbar | the controls are rendered into the yasr plugin toolbar slot (`yasr.getPluginToolbar()`) with the shared `.yasr_toolbar*` classes; display options sit at the far right as **View settings** | the plugin draws its own toolbar above the table |
 
 Detection, in short:
@@ -124,7 +138,8 @@ right with and without them.
 The plugin emits events that can be used to integrate with your application:
 
 ```javascript
-const tablePlugin = yasgui.getTab().yasr.plugins.table;
+// "Table" in MatGUI; "table" in legacy yasgui, where it replaces the built-in table
+const tablePlugin = yasgui.getTab().yasr.plugins.Table;
 
 // Listen for search events
 tablePlugin.on('search', (data) => {
