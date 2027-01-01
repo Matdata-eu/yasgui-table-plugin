@@ -16,6 +16,7 @@ import { compareBindings } from './utils/sort.js';
 import { getVirtualScrollConfig } from './features/virtual-scroll.js';
 import { ColumnResize } from './features/column-resize.js';
 import { containsSearchTerm } from './features/search-highlight.js';
+import { keepFocusInRows, FocusKeeperTable } from './features/focus-keeper.js';
 
 /** Give the cells of a rendered row the "cell" role of a table. */
 export function markCellsAsTableCells(rowEl: HTMLElement): void {
@@ -80,6 +81,7 @@ export class TableRenderer {
   private onSortChange?: (column: string | null, dir: 'asc' | 'desc' | null) => void;
   private onCellDblClick?: (cell: { getValue: () => unknown }) => void;
   private uriFormatterCallbacks: UriFormatterCallbacks = {};
+  private stopFocusKeeper: (() => void) | null = null;
   private labelSource: TableLabelSource | null = null;
 
   constructor(
@@ -185,15 +187,21 @@ export class TableRenderer {
   }
 
   /**
-   * Table semantics and keyboard sorting, once Tabulator has built its DOM.
+   * Table semantics, keyboard sorting and a focus that survives redraws of
+   * the virtual rows, once Tabulator has built its DOM.
    */
   private registerAccessibility(): void {
     const table = this.table;
     if (!table) return;
+    this.stopFocusKeeper?.();
+    this.stopFocusKeeper = null;
     table.on('tableBuilt', () => {
       if (this.table !== table) return;
       const root = (table as unknown as { element?: HTMLElement }).element;
-      if (root) applyTableSemantics(root);
+      if (!root) return;
+      applyTableSemantics(root);
+      this.stopFocusKeeper?.();
+      this.stopFocusKeeper = keepFocusInRows(table as unknown as FocusKeeperTable, root);
     });
   }
 

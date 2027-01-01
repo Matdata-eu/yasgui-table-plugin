@@ -353,4 +353,41 @@ describe('LiteralFormatter', () => {
       expect(result.textContent).toContain('xsd:decimal');
     });
   });
+  describe('large doubles and floats', () => {
+    const XSD = 'http://www.w3.org/2001/XMLSchema#';
+    const shown = (places: number | undefined, value: string, type = 'double') =>
+      new LiteralFormatter(false, places).formatNumber({ type: 'literal', value, datatype: `${XSD}${type}` });
+
+    it('should show a double of 1e21 or more in exponent form', () => {
+      expect(shown(2, '6.02214076e23')).toBe('6.02e23');
+      expect(shown(2, '-1.5e300')).toBe('-1.50e300');
+      expect(shown(2, '3.4028235e38', 'float')).toBe('3.40e38');
+      expect(shown(0, '6.02214076e23')).toBe('6e23');
+      expect(shown(2, '1000000000000000000000')).toBe('1.00e21');
+    });
+
+    it('should carry a rounded mantissa of 10 into the exponent', () => {
+      expect(shown(2, '9.999e23')).toBe('1.00e24');
+      expect(shown(1, '-9.96e22')).toBe('-1.0e23');
+    });
+
+    it('should keep the fixed form below 1e21', () => {
+      expect(shown(2, '123456.789e3')).toBe('123456789.00');
+      expect(shown(2, '999999999999999999999')).toBe('999999999999999999999.00');
+      expect(shown(2, '1.5e-10')).toBe('1.5e-10');
+    });
+
+    it('should leave a value outside the range of its datatype as written', () => {
+      expect(shown(2, '1e400')).toBe('1e400');
+      expect(shown(2, '1e39', 'float')).toBe('1e39');
+    });
+
+    it('should not use exponent form for a large xsd:decimal', () => {
+      expect(shown(2, '602214076000000000000000', 'decimal')).toBe('602214076000000000000000.00');
+    });
+
+    it('should show raw values when decimalPlaces is undefined', () => {
+      expect(shown(undefined, '6.02214076e23')).toBe('6.02214076e23');
+    });
+  });
 });

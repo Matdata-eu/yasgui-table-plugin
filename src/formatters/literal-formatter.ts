@@ -6,7 +6,7 @@
 import { SparqlBinding } from '../types/sparql';
 import { CellComponent } from '../types/tabulator';
 import { icon } from '../utils/icons';
-import { parseDecimal, toFixedDecimal } from '../utils/decimal';
+import { DecimalParts, parseDecimal, toFixedDecimal } from '../utils/decimal';
 
 /** XSD datatypes that support fraction-digit formatting */
 const DECIMAL_DATATYPES = new Set([
@@ -17,6 +17,18 @@ const DECIMAL_DATATYPES = new Set([
 
 /** Significant digits of a small number that the fraction digits would round away */
 const SIGNIFICANT_DIGITS = 3;
+
+const XSD_FLOAT = 'http://www.w3.org/2001/XMLSchema#float';
+const XSD_DOUBLE = 'http://www.w3.org/2001/XMLSchema#double';
+
+/** Largest finite xsd:float */
+const FLOAT_MAX = 3.4028235e38;
+
+/**
+ * Integer digits from which a double or float is shown in exponent form,
+ * as JavaScript's Number#toString does from 1e21 on.
+ */
+const EXPONENT_FROM_DIGITS = 22;
 
 export class LiteralFormatter {
   private showDatatypes: boolean;
@@ -99,8 +111,11 @@ export class LiteralFormatter {
    * Format the raw literal value, applying fraction-digit rounding for
    * xsd:float, xsd:double and xsd:decimal when decimalPlaces is configured.
    * A small number that this would round away, to zero or to a single digit,
-   * is shown with three significant digits instead.
-   * Non-numeric values are returned unchanged.
+   * is shown with three significant digits instead. A double or float of
+   * 1e21 or more is shown in exponent form (6.02e23), with the configured
+   * number of decimals in its mantissa.
+   * Non-numeric values, and values outside the range of their datatype,
+   * are returned unchanged.
    */
   private formatValue(binding: SparqlBinding): string {
     if (
@@ -116,6 +131,17 @@ export class LiteralFormatter {
     const parts = parseDecimal(binding.value);
     if (!parts) {
       return binding.value;
+    }
+
+    const isFloating = binding.datatype === XSD_FLOAT || binding.datatype === XSD_DOUBLE;
+    if (isFloating) {
+      const max = binding.datatype === XSD_FLOAT ? FLOAT_MAX : Number.MAX_VALUE;
+      const magnitude = Math.abs(Number(binding.value));
+      // 1e400 is no double: leave the value as written.
+      if (!Number.isFinite(magnitude) || magnitude > max) return binding.value;
+      if (parts.int.length >= EXPONENT_FROM_DIGITS) {
+        return toExponentForm(parts, this.decimalPlaces);
+      }
     }
 
     const { text: fixed, exact } = toFixedDecimal(parts, this.decimalPlaces);
@@ -162,4 +188,26 @@ export class LiteralFormatter {
   setDecimalPlaces(places?: number): void {
     this.decimalPlaces = places;
   }
+}
+
+/**
+ * A number in exponent form with `places` decimals in its mantissa, rounded
+ * on the digits as written: 6.02214076e23 with 2 places is "6.02e23".
+ * Only for values whose integer part is not zero.
+ */
+function toExponentForm(parts: DecimalParts, places: number): string {
+  let exponent = parts.int.length - 1;
+  const mantissa: DecimalParts = {
+    negative: parts.negative,
+    int: parts.int[0],
+    frac: parts.int.slice(1) + parts.frac,
+  };
+  let { text } = toFixedDecimal(mantissa, places);
+  // 9.999e23 rounds to "10.00": move the point one more place.
+  const digitsOnly = text.replace(/^-/, '');
+  if (digitsOnly.startsWith('10')) {
+    exponent += 1;
+    text = toFixedDecimal({ negative: parts.negative, int: '1', frac: '' }, places).text;
+  }
+  return `${text}e${exponent}`;
 }
