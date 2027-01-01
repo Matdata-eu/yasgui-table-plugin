@@ -27,6 +27,11 @@ const HELP_SECTIONS: HelpSection[] = [
       'Use "URI: full / short" under Display (View settings in newer MatGUI versions) to show URIs as full IRIs or abbreviated with namespace prefixes.',
   },
   {
+    title: 'Labels',
+    description:
+      'Turn on "Labels" under Display (View settings) to show the label of a resource (rdfs:label, skos:prefLabel, ...) instead of its IRI. Labels are fetched from the endpoint for the rows on screen. "Label from" picks one predicate, e.g. skos:notation. The IRI stays the link and shows in the tooltip.',
+  },
+  {
     title: 'Datatypes',
     description:
       'Toggle "Types" to show or hide the RDF datatype annotation on literal values (e.g. "42"^^xsd:integer).',

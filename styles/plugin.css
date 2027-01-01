@@ -326,6 +326,12 @@ mark {
   font-size: 13px;
 }
 
+/* A label is text for people: the font of the other text cells */
+.yasgui-table-plugin .table-uri-link.table-uri-labelled {
+  font-family: inherit;
+  font-size: inherit;
+}
+
 .yasgui-table-plugin .table-literal-lang {
   font-size: 13px;
   font-style: normal;

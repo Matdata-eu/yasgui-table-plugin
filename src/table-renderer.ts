@@ -8,7 +8,7 @@ import { SparqlResults, SparqlBinding } from './types/sparql.js';
 import { TabulatorPluginConfig, ColumnWidthMap } from './types/config.js';
 import { parseResults } from './parsers/bindings-parser.js';
 import { PrefixResolver } from './parsers/prefix-resolver.js';
-import { UriFormatter, UriFormatterCallbacks } from './formatters/uri-formatter.js';
+import { UriFormatter, UriFormatterCallbacks, UriLabelSource, labelTooltip } from './formatters/uri-formatter.js';
 import { LiteralFormatter } from './formatters/literal-formatter.js';
 import { BnodeFormatter } from './formatters/bnode-formatter.js';
 import { EllipsisFormatter } from './formatters/ellipsis-formatter.js';
@@ -59,6 +59,12 @@ export function rowNumberColumnWidth(rowCount: number): number {
   return Math.max(60, 28 + digits * 9);
 }
 
+/** Labels the renderer shows for IRI cells when "Labels" is on. */
+export interface TableLabelSource extends UriLabelSource {
+  /** The cached label of `iri`, without looking it up. */
+  peek(iri: string): string | undefined;
+}
+
 export class TableRenderer {
   private config: TabulatorPluginConfig;
   private prefixResolver: PrefixResolver;
@@ -74,6 +80,7 @@ export class TableRenderer {
   private onSortChange?: (column: string | null, dir: 'asc' | 'desc' | null) => void;
   private onCellDblClick?: (cell: { getValue: () => unknown }) => void;
   private uriFormatterCallbacks: UriFormatterCallbacks = {};
+  private labelSource: TableLabelSource | null = null;
 
   constructor(
     config: TabulatorPluginConfig,
@@ -448,6 +455,11 @@ export class TableRenderer {
     if (typeof result === 'string') {
       return result;
     }
+
+    // An IRI link carries its own tooltip: the full IRI (and its label)
+    if (binding.type === 'uri' && result.title) {
+      return result.title;
+    }
     
     return result.textContent || binding.value || '';
   }
@@ -486,7 +498,17 @@ export class TableRenderer {
       _bRow: unknown,
       _column: unknown,
       _dir: string
-    ): number => compareBindings(a, b);
+    ): number => compareBindings(this.withLabel(a), this.withLabel(b));
+  }
+
+  /**
+   * With labels on, an IRI whose label is known sorts as that label, as the
+   * cell shows it.
+   */
+  private withLabel(binding: SparqlBinding | undefined): SparqlBinding | undefined {
+    if (!this.labelSource || !binding || binding.type !== 'uri') return binding;
+    const label = this.labelSource.peek(binding.value);
+    return label ? { type: 'literal', value: label } : binding;
   }
 
   /**
@@ -553,6 +575,48 @@ export class TableRenderer {
       this.config.uriHrefAdapter,
       this.uriFormatterCallbacks
     );
+    this.uriFormatter.setLabelSource(this.labelSource);
+  }
+
+  /**
+   * Show labels from `source` in IRI cells, or the IRIs again (null). Takes
+   * effect for cells drawn from now on: call redrawTable() for the others.
+   */
+  setLabelSource(source: TableLabelSource | null): void {
+    this.labelSource = source;
+    this.uriFormatter.setLabelSource(source);
+  }
+
+  /**
+   * Put labels that just arrived into the IRI cells on screen that wait for
+   * them. The cells are changed in place, so the selection, the scroll
+   * position and the column widths stay as they are.
+   */
+  applyLabels(iris: string[]): void {
+    const root = (this.table as unknown as { element?: HTMLElement } | null)?.element;
+    if (!root || !this.labelSource) return;
+    const arrived = new Set(iris);
+    root.querySelectorAll<HTMLAnchorElement>('a.table-uri-link[data-label-pending]').forEach((link) => {
+      const uri = link.dataset.labelPending || '';
+      if (!arrived.has(uri)) return;
+      delete link.dataset.labelPending;
+      const label = this.labelSource?.peek(uri);
+      if (!label) return;
+      const tooltip = labelTooltip(label, uri);
+      link.classList.add('table-uri-labelled');
+      link.title = tooltip;
+      const formatted = this.ellipsisFormatter.isEnabled() ? this.ellipsisFormatter.format(label) : null;
+      if (formatted?.isTruncated) {
+        link.textContent = formatted.display;
+        link.classList.add('table-ellipsis-content');
+      } else {
+        link.textContent = label;
+        link.classList.remove('table-ellipsis-content');
+      }
+      // formatCell may have wrapped the link in a span with its own tooltip
+      const parent = link.parentElement;
+      if (parent && parent.tagName === 'SPAN' && parent.title) parent.title = tooltip;
+    });
   }
 
   /**
@@ -615,6 +679,10 @@ export class TableRenderer {
   private searchableTexts(binding: SparqlBinding): string[] {
     const texts = [binding.value || ''];
     const displayConfig = this.config.displayConfig || {};
+    if (binding.type === 'uri' && this.labelSource) {
+      const label = this.labelSource.peek(binding.value);
+      if (label) texts.push(label);
+    }
     if (binding.type === 'uri' && displayConfig.uriDisplayMode === 'abbreviated') {
       texts.push(this.prefixResolver.abbreviate(binding.value));
     } else if (binding.type === 'literal') {

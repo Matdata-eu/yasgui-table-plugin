@@ -41,9 +41,22 @@ const TERM = '(<[^>]+>|[A-Za-z][\\w-]*:[^\\s.;,]*)';
 /**
  * Answer the background queries that plugins and the describe panel send:
  * `DESCRIBE <iri>` and the describe panel's `CONSTRUCT { <iri> ?p ?o }` /
- * `CONSTRUCT { ?s ?p <iri> }`, as N-Triples.
+ * `CONSTRUCT { ?s ?p <iri> }`, as N-Triples, and the table's label lookup as
+ * SPARQL JSON.
  */
 export function answerQuery(query, triples) {
+  // The table's label lookup: SELECT ?s ?p ?o with VALUES for ?s and ?p, as SPARQL JSON
+  const labelQuery = /VALUES\s+\?s\s*\{([^}]*)\}\s*VALUES\s+\?p\s*\{([^}]*)\}/i.exec(query);
+  if (labelQuery) {
+    const iris = (text) => new Set([...text.matchAll(/<([^>]+)>/g)].map((m) => m[1]));
+    const subjects = iris(labelQuery[1]);
+    const predicates = iris(labelQuery[2]);
+    const bindings = triples
+      .filter((t) => subjects.has(t.subject.value) && predicates.has(t.predicate.value) && t.object.type === 'literal')
+      .map((t) => ({ s: t.subject, p: t.predicate, o: t.object }));
+    return JSON.stringify({ head: { vars: ['s', 'p', 'o'] }, results: { bindings } });
+  }
+
   let iri = null;
   let outgoing = true;
   let incoming = true;

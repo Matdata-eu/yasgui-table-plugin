@@ -6,7 +6,7 @@ const CHOICES = [
   {
     key: 'people',
     label: 'People',
-    hint: 'Sort, filter and resize columns. <kbd>Ctrl</kbd>+click an IRI to open it in the describe panel, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click for its incoming triples.',
+    hint: 'Sort, filter and resize columns. <kbd>Ctrl</kbd>+click an IRI to open it in the describe panel, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+click for its incoming triples. Turn on <em>Labels</em> in View settings to see names instead of IRIs.',
   },
   { key: 'datatypes', label: 'Datatypes', hint: 'Strings, numbers, dates, booleans, IRIs and a blank node. Show or hide datatypes in the toolbar.' },
   { key: 'decimals', label: 'Decimal places', hint: 'float, double and decimal values, rounded to the decimal places you set.' },

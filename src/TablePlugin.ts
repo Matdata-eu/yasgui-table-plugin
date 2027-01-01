@@ -26,6 +26,8 @@ import { parseDescribeResponse } from './parsers/describe-parser.js';
 import { buildResourceQuery, sanitizePrefixes, ResourceDirection } from './parsers/resource-query.js';
 import { getHostToolbar, hasHostDescribe, toHostDirection } from './utils/host-api.js';
 import { icon } from './utils/icons.js';
+import { LabelStore, DEFAULT_LABEL_PREDICATES } from './features/labels.js';
+import { PrefixResolver } from './parsers/prefix-resolver.js';
 
 type EventHandler = (...args: unknown[]) => void;
 
@@ -73,6 +75,8 @@ class TablePlugin {
   private drawnResults: SparqlResults | null = null;
   /** Elements this plugin put into the yasr plugin toolbar slot (host API). */
   private hostToolbarItems: HTMLElement[] = [];
+  /** Labels of IRI cells ("Labels: on"), fetched in the background. */
+  private labelStore: LabelStore;
 
   constructor(yasr: Yasr) {
     this.yasr = yasr;
@@ -141,6 +145,14 @@ class TablePlugin {
         onUriContextMenu: (uri, x, y) => this.handleUriContextMenu(uri, x, y),
       }
     );
+
+    this.labelStore = new LabelStore({
+      query: (query, accept, signal) => this.executeBackgroundQuery(query, accept, signal),
+      onLabels: (iris) => {
+        this.renderer?.applyLabels(iris);
+        this.emit('labelsLoaded', { count: iris.length });
+      },
+    });
   }
 
   /**
@@ -260,6 +272,11 @@ class TablePlugin {
         }
       }
 
+      // Labels on: look them up against this tab's endpoint (a failed lookup
+      // of an earlier draw is tried again)
+      this.labelStore.resetFailure();
+      this.syncLabelSource();
+
       // Get actual results data
       const results = this.getResultsData();
 
@@ -333,6 +350,10 @@ class TablePlugin {
         ellipsisMode: displayConfig.ellipsisMode ?? true,
         smartFormatters: displayConfig.smartFormatters ?? true,
         decimalPlaces: displayConfig.decimalPlaces,
+        showLabels: displayConfig.showLabels ?? false,
+        labelProperty: this.abbreviateForInput(displayConfig.labelProperty),
+        onShowLabelsChange: (show) => this.handleShowLabelsChange(show),
+        onLabelPropertyChange: (value) => this.handleLabelPropertyChange(value),
         onUriDisplayChange: (mode) => this.handleUriDisplayChange(mode),
         onShowDatatypesChange: (show) => this.handleShowDatatypesChange(show),
         onEllipsisModeChange: (enabled) => this.handleEllipsisModeChange(enabled),
@@ -529,6 +550,7 @@ class TablePlugin {
    */
   destroy(): void {
     this.detachKeyboardHandlers();
+    this.labelStore.cancel();
     this.cellSelection?.destroy();
     this.cellSelection = null;
 
@@ -688,7 +710,79 @@ class TablePlugin {
       decimalPlaces: dc.decimalPlaces,
       columnWidths: dc.columnWidths,
       uriLinkPrefix: dc.uriLinkPrefix,
+      showLabels: dc.showLabels ?? false,
+      labelProperty: dc.labelProperty || undefined,
     });
+  }
+
+  /** The label predicates in use: the one chosen in "Label from", or the configured list. */
+  private getLabelPredicates(): string[] {
+    const chosen = this.config.displayConfig?.labelProperty;
+    if (chosen) return [chosen];
+    const configured = this.config.labelPredicates;
+    return configured && configured.length > 0 ? configured : DEFAULT_LABEL_PREDICATES;
+  }
+
+  /**
+   * Give the renderer the label store when labels are on (and the endpoint can
+   * be asked), or take it away.
+   */
+  private syncLabelSource(): void {
+    const on = !!this.config.displayConfig?.showLabels && (!!this.yasr.executeQuery || !!this.getEndpoint());
+    if (!on) {
+      this.labelStore.cancel();
+      this.renderer?.setLabelSource(null);
+      return;
+    }
+    this.labelStore.configure(this.getEndpoint() || '', this.getLabelPredicates());
+    this.renderer?.setLabelSource(this.labelStore);
+  }
+
+  /** A full IRI as the user would type it in "Label from" (prefixed when a prefix is known). */
+  private abbreviateForInput(iri: string | undefined): string {
+    if (!iri) return '';
+    const short = new PrefixResolver(this.config.prefixMap).abbreviate(iri);
+    // Without a matching prefix abbreviate() only drops the scheme: show the IRI whole
+    return short === iri.replace(/^https?:\/\//i, '') ? iri : short;
+  }
+
+  /**
+   * Turn labels for IRI cells on or off. Redraws the cells in place, so the
+   * View settings stay open.
+   */
+  private handleShowLabelsChange(show: boolean): void {
+    if (!this.config.displayConfig) {
+      this.config.displayConfig = {};
+    }
+    this.config.displayConfig.showLabels = show;
+    this.persistDisplayConfig();
+    this.syncLabelSource();
+    if (this.renderer) {
+      this.renderer.updateDisplayConfig(this.config);
+      this.renderer.redrawTable();
+    }
+    this.emit('showLabelsChange', { showLabels: show });
+  }
+
+  /**
+   * "Label from": a prefixed name (rdfs:label), an IRI (with or without
+   * angle brackets), or empty for automatic.
+   */
+  private handleLabelPropertyChange(value: string): void {
+    let iri = value.trim().replace(/^<(.*)>$/, '$1');
+    if (iri && !/^[a-z][\w+.-]*:\/\//i.test(iri)) {
+      iri = new PrefixResolver(this.config.prefixMap).expand(iri);
+    }
+    if (!this.config.displayConfig) {
+      this.config.displayConfig = {};
+    }
+    this.config.displayConfig.labelProperty = iri || undefined;
+    this.persistDisplayConfig();
+    this.syncLabelSource();
+    if (this.renderer) {
+      this.renderer.redrawTable();
+    }
+    this.emit('labelPropertyChange', { labelProperty: iri });
   }
 
   /**
