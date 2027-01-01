@@ -188,7 +188,9 @@ export class LabelStore {
    * endpoint or other predicates are not used.
    */
   configure(endpoint: string, predicates: string[]): void {
-    const list = predicates.length ? predicates : DEFAULT_LABEL_PREDICATES;
+    // A predicate that can't be written as `<iri>` would break the query
+    const valid = predicates.filter(isQueryableIri);
+    const list = valid.length ? valid : DEFAULT_LABEL_PREDICATES;
     const key = `${endpoint}\n${list.join(' ')}`;
     let cache = sharedCache.get(key);
     if (!cache) {
