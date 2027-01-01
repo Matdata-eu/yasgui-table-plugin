@@ -21,6 +21,7 @@ High-performance YASGUI plugin for rendering SPARQL SELECT results in an interac
 - 🧠 **Smart Formatters** - Auto-format cells by XSD datatype (e.g. `xsd:boolean` → check / cross icon) and variable name suffix conventions (e.g. `*stars`, `*percent`, `*image`, `*color`, `*description`). A `*percent` cell shows its real value next to a bar that is clamped to 0-100; `*stars` shows stars only for values from 0 to 5, other values as they are
 - **Decimal Places** - Configure a fixed number of fraction digits for `xsd:float`, `xsd:double`, and `xsd:decimal` literals via the Display dropdown (View settings in newer MatGUI) or `displayConfig.decimalPlaces` (leave unset for raw values). A small number that would round away keeps three significant digits: `0.000123456` shows as `0.000123`, not `0.00`
 - 🧭 **Explore a Resource** - Ctrl+click (Cmd+click on macOS) any URI to see all triples where it is the **subject**; Ctrl+Shift+click to see all triples where it is the **object**. In newer MatGUI versions the resource opens in the shared describe panel, the same one the other result views use; with older versions the query runs in the background with the prefixes declared in your main query and the result opens in the plugin's own modal (see [Compatibility](#compatibility-with-old-and-new-matgui)). Right-click a URI for the same options, to copy the full URI to the clipboard, or to run them as a new main query that replaces the current results. URIs inside the panel or modal can be Ctrl+clicked too, to hop from node to node; its back / forward buttons (or Alt+← / Alt+→) step back and forward through those hops and the modal's back-to-start button returns to the original resource
+- 🏷️ **Labels instead of IRIs** - Turn on **Labels** in View settings (the Display dropdown in older MatGUI) and IRI cells show the resource's label: the first of `rdfs:label`, `skos:prefLabel`, `dcterms:title`, `dc:title`, `schema:name`, `foaf:name`, `skos:notation` it has, in the browser's language, else without language, else English (the same rule as the graph plugin). **Label from** picks one predicate instead, e.g. `skos:notation` (a prefixed name or a full IRI; empty = automatic). Labels are fetched from the tab's endpoint in the background, only for the rows that are drawn, in batches of 100 IRIs (`SELECT ?s ?p ?o WHERE { VALUES ?s { ... } VALUES ?p { ... } ... }`), and cached per endpoint. The IRI stays the link, the Ctrl+click and right-click target and is shown in the tooltip; copying and downloads keep the IRIs. Sorting and search use the labels, as far as they are loaded (those of the rows you have scrolled past). An IRI without a label is shown as set by **URI: full / short**. If the endpoint refuses the lookup, the IRIs stay and the browser console says why
 - 🔗 **URI Link Prefix** - Toolbar control to set a custom URL prefix for all URI links (e.g. point to a faceted browser); overrides `uriHrefAdapter` when set by the user
 - ❓ **Quick Reference** - Toolbar help icon opens an in-place quick reference card listing all features and keyboard shortcuts
 
@@ -83,9 +84,17 @@ Yasgui.Yasr.defaults.pluginsOptions = {
       showDatatypes: true,            // Show datatype annotations
       ellipsisMode: true,             // Truncate long cell content (default: on)
       smartFormatters: true,          // Apply suffix-based formatters (default: on)
-      decimalPlaces: 2                // Fixed fraction digits for xsd:float/double/decimal (omit for raw values)
+      decimalPlaces: 2,               // Fixed fraction digits for xsd:float/double/decimal (omit for raw values)
+      showLabels: false,              // Show labels instead of IRIs (fetched from the endpoint)
+      labelProperty: ''               // "Label from": one predicate IRI for labels; '' = labelPredicates
     },
-    persistenceEnabled: true,         // Save display options, decimals, column widths and link prefix (not sort or search)
+    persistenceEnabled: true,         // Save display options, decimals, labels, column widths and link prefix (not sort or search)
+
+    // Predicates tried, in order, for labels when "Label from" is automatic (full IRIs)
+    labelPredicates: [
+      'http://www.w3.org/2004/02/skos/core#prefLabel',
+      'http://www.w3.org/2000/01/rdf-schema#label',
+    ],
 
     // Developer adapter: transform a URI into a custom href (overridden by user-set uriLinkPrefix)
     uriHrefAdapter: (uri) => `https://browser.example.org/?uri=${encodeURIComponent(uri)}`,
@@ -181,6 +190,7 @@ tablePlugin.on('describeQuery', (data) => {
 // - ready, search, columnSort, columnResize, cellDoubleClick
 // - selectionChange, selectionCleared, clipboardCopy
 // - copy, layoutChange, linkPrefixChange, describeQuery, error, destroy
+// - showLabelsChange, labelPropertyChange, labelsLoaded
 ```
 
 ## Public Methods

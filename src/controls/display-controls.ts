@@ -13,6 +13,12 @@ export interface DisplayControlsConfig {
   ellipsisMode: boolean;
   smartFormatters: boolean;
   decimalPlaces?: number;
+  /** Show labels instead of IRIs */
+  showLabels?: boolean;
+  /** "Label from" as shown in its field: a prefixed name or IRI, '' = automatic */
+  labelProperty?: string;
+  onShowLabelsChange?: (show: boolean) => void;
+  onLabelPropertyChange?: (value: string) => void;
   onUriDisplayChange: (mode: 'full' | 'abbreviated') => void;
   onShowDatatypesChange: (show: boolean) => void;
   onEllipsisModeChange: (enabled: boolean) => void;
@@ -30,6 +36,9 @@ export class DisplayControls {
   private triggerButton: HTMLButtonElement;
   private panel: HTMLElement;
   private uriToggle: HTMLButtonElement;
+  private labelsToggle: HTMLButtonElement;
+  private labelPropertyRow: HTMLElement;
+  private labelPropertyInput: HTMLInputElement;
   private datatypeToggle: HTMLButtonElement;
   private ellipsisToggle: HTMLButtonElement;
   private smartFormattersToggle: HTMLButtonElement;
@@ -42,6 +51,9 @@ export class DisplayControls {
     this.config = config;
     this.container = this.createContainer();
     this.uriToggle = this.createUriToggle();
+    this.labelsToggle = this.createLabelsToggle();
+    this.labelPropertyInput = this.createLabelPropertyInput();
+    this.labelPropertyRow = this.createLabelPropertyRow();
     this.datatypeToggle = this.createDatatypeToggle();
     this.ellipsisToggle = this.createEllipsisToggle();
     this.smartFormattersToggle = this.createSmartFormattersToggle();
@@ -93,6 +105,8 @@ export class DisplayControls {
       ? 'table-dropdown-panel table-dropdown-panel-end'
       : 'table-dropdown-panel';
     panel.appendChild(this.uriToggle);
+    panel.appendChild(this.labelsToggle);
+    panel.appendChild(this.labelPropertyRow);
     panel.appendChild(this.datatypeToggle);
     panel.appendChild(this.ellipsisToggle);
     panel.appendChild(this.smartFormattersToggle);
@@ -165,6 +179,68 @@ export class DisplayControls {
     return button;
   }
 
+  private createLabelsToggle(): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.className = 'table-toggle-button table-dropdown-item';
+    button.setAttribute(
+      'title',
+      'Show the label of a resource (rdfs:label, skos:prefLabel, ...) instead of its IRI. Labels are fetched from the endpoint in the background.'
+    );
+    this.updateLabelsToggleText(button, !!this.config.showLabels);
+    button.addEventListener('click', () => {
+      const show = !this.config.showLabels;
+      this.config.showLabels = show;
+      this.updateLabelsToggleText(button, show);
+      this.labelPropertyInput.disabled = !show;
+      this.config.onShowLabelsChange?.(show);
+    });
+    return button;
+  }
+
+  private createLabelPropertyInput(): HTMLInputElement {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'table-label-property-input';
+    input.placeholder = 'Automatic';
+    input.spellcheck = false;
+    input.setAttribute('aria-label', 'Label from: predicate whose value is the label (empty for automatic)');
+    input.value = this.config.labelProperty || '';
+    input.disabled = !this.config.showLabels;
+    input.addEventListener('change', () => this.applyLabelProperty());
+    input.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        this.applyLabelProperty();
+      }
+      e.stopPropagation();
+    });
+    return input;
+  }
+
+  private createLabelPropertyRow(): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'table-dropdown-item table-label-property-control';
+    row.setAttribute(
+      'title',
+      'Predicate whose value is the label, e.g. skos:notation. Empty: the first of rdfs:label, skos:prefLabel, dcterms:title, dc:title, schema:name, foaf:name, skos:notation.'
+    );
+    row.addEventListener('click', (e) => e.stopPropagation());
+
+    const label = document.createElement('span');
+    label.className = 'table-label-property-label';
+    label.textContent = 'Label from';
+
+    row.appendChild(label);
+    row.appendChild(this.labelPropertyInput);
+    return row;
+  }
+
+  private applyLabelProperty(): void {
+    const value = this.labelPropertyInput.value.trim();
+    if (value === (this.config.labelProperty || '')) return;
+    this.config.labelProperty = value;
+    this.config.onLabelPropertyChange?.(value);
+  }
+
   private createDatatypeToggle(): HTMLButtonElement {
     const button = document.createElement('button');
     button.className = 'table-toggle-button table-dropdown-item';
@@ -210,6 +286,11 @@ export class DisplayControls {
   private updateUriToggleText(button: HTMLButtonElement, mode: 'full' | 'abbreviated'): void {
     button.textContent = mode === 'full' ? 'URI: full' : 'URI: short';
     button.classList.toggle('active', mode === 'abbreviated');
+  }
+
+  private updateLabelsToggleText(button: HTMLButtonElement, show: boolean): void {
+    button.textContent = show ? 'Labels: on' : 'Labels: off';
+    button.classList.toggle('active', show);
   }
 
   private updateDatatypeToggleText(button: HTMLButtonElement, show: boolean): void {
@@ -275,6 +356,17 @@ export class DisplayControls {
   setUriDisplayMode(mode: 'full' | 'abbreviated'): void {
     this.config.uriDisplayMode = mode;
     this.updateUriToggleText(this.uriToggle, mode);
+  }
+
+  setShowLabels(show: boolean): void {
+    this.config.showLabels = show;
+    this.updateLabelsToggleText(this.labelsToggle, show);
+    this.labelPropertyInput.disabled = !show;
+  }
+
+  setLabelProperty(value: string): void {
+    this.config.labelProperty = value;
+    this.labelPropertyInput.value = value;
   }
 
   setShowDatatypes(show: boolean): void {

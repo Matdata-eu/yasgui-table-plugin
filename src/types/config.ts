@@ -24,6 +24,8 @@ export interface DisplayConfiguration {
   sortState?: SortState;
   lastSearch?: string;
   uriLinkPrefix?: string; // User-configurable prefix URL for URI links (e.g. faceted browser)
+  showLabels?: boolean; // Show a label (rdfs:label, skos:prefLabel, ...) instead of the IRI in IRI cells
+  labelProperty?: string; // "Label from": full IRI of the one label predicate to use; '' or undefined = automatic (labelPredicates)
 }
 
 export interface PrefixMap {
@@ -126,16 +128,22 @@ export interface TabulatorPluginConfig {
 
   // Binding set adapter: transform an entire binding set before rendering
   bindingSetAdapter?: (bindingSet: BindingSet) => BindingSet;
+
+  // Predicates tried, in order, for the label of an IRI when "Labels" is on and
+  // "Label from" is automatic (full IRIs). Default: rdfs:label, skos:prefLabel,
+  // dcterms:title, dc:title, schema:name, foaf:name, skos:notation.
+  labelPredicates?: string[];
 }
 
 // Default configuration
-export const DEFAULT_CONFIG: Required<Omit<TabulatorPluginConfig, 'customTheme' | 'uriHrefAdapter' | 'bindingSetAdapter'>> = {
+export const DEFAULT_CONFIG: Required<Omit<TabulatorPluginConfig, 'customTheme' | 'uriHrefAdapter' | 'bindingSetAdapter' | 'labelPredicates'>> = {
   displayConfig: {
     uriDisplayMode: 'full',
     showDatatypes: false,
     ellipsisMode: true,
     decimalPlaces: 2,
     smartFormatters: true,
+    showLabels: false,
   },
   tabulatorOptions: {},
   persistenceKey: 'yasgui-table-default',
