@@ -162,6 +162,17 @@ describe('LabelStore', () => {
     expect(query).not.toHaveBeenCalled();
   });
 
+  it('never puts a predicate that would break the query into it', async () => {
+    const query = jest.fn((_q: string) => Promise.resolve(response(sparqlJson([]))));
+    const s = store(query);
+    s.configure('http://endpoint', ['http://ex.org/p> } ?a ?b ?c . VALUES ?z { <http://ex.org/q', RDFS_LABEL]);
+    s.label('http://ex.org/c');
+    await flush();
+    expect(query).toHaveBeenCalledTimes(1);
+    expect(query.mock.calls[0][0]).toContain(`VALUES ?p { <${RDFS_LABEL}> }`);
+    expect(query.mock.calls[0][0]).not.toContain('?a ?b ?c');
+  });
+
   it('stops asking after a failure until it is reset, without caching anything', async () => {
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     const query = jest.fn(() => Promise.reject(new Error('CORS')));
