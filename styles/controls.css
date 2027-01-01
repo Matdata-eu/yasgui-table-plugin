@@ -286,6 +286,50 @@
   border-color: var(--table-primary);
 }
 
+/* "Label from" row inside the Display dropdown */
+.table-label-property-control {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: default;
+}
+
+.table-label-property-control:hover {
+  background: transparent !important;
+}
+
+.table-label-property-label {
+  font-size: 13px;
+  color: var(--table-text);
+  white-space: nowrap;
+}
+
+.table-label-property-input {
+  box-sizing: border-box;
+  flex: 0 0 120px;
+  width: 120px;
+  min-width: 0;
+  max-width: 120px;
+  margin: 0;
+  padding: 3px 6px;
+  border: 1px solid var(--table-control-border);
+  border-radius: 4px;
+  background: var(--table-background);
+  color: var(--table-text);
+  font-size: 13px;
+  font-family: inherit;
+}
+
+.table-label-property-input:focus {
+  outline: none;
+  border-color: var(--table-primary);
+}
+
+.table-label-property-input:disabled {
+  opacity: 0.5;
+}
+
 /* Display controls */
 .table-display-controls {
   padding: 6px 6px;

@@ -65,6 +65,11 @@ export function validateConfig(config: Partial<TabulatorPluginConfig>): Tabulato
     validated.tabulatorOptions = config.tabulatorOptions;
   }
 
+  // Label predicates: full IRIs, in order
+  if (Array.isArray(config.labelPredicates)) {
+    validated.labelPredicates = config.labelPredicates.filter((p) => typeof p === 'string' && p.trim() !== '');
+  }
+
   return validated;
 }
 
@@ -131,6 +136,14 @@ function validateDisplayConfig(
   // Validate uriLinkPrefix
   if (config.uriLinkPrefix !== undefined && typeof config.uriLinkPrefix === 'string') {
     validated.uriLinkPrefix = config.uriLinkPrefix;
+  }
+
+  if (config.showLabels !== undefined) {
+    validated.showLabels = Boolean(config.showLabels);
+  }
+
+  if (config.labelProperty !== undefined && typeof config.labelProperty === 'string') {
+    validated.labelProperty = config.labelProperty.trim();
   }
 
   return validated;

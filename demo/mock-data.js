@@ -305,6 +305,18 @@ export const describeTriples = [
   triple('http://example.org/product/1', SCHEMA + 'brand', iri('http://example.org/brand/acme')),
 ];
 
+// Labels for "Labels: on" in the view settings: the people (in English and
+// Dutch, so the browser language decides) and their companies
+const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
+const COMPANIES = ['Acme Corporation', 'Globex', 'Initech', 'Umbrella Industries', 'Stark Works'];
+describeTriples.push(
+  ...Array.from({ length: 20 }, (_, i) => [
+    triple(`http://example.org/person/${i + 1}`, RDFS_LABEL, { type: 'literal', value: `Person ${i + 1}`, 'xml:lang': 'en' }),
+    triple(`http://example.org/person/${i + 1}`, RDFS_LABEL, { type: 'literal', value: `Persoon ${i + 1}`, 'xml:lang': 'nl' }),
+  ]).flat(),
+  ...COMPANIES.map((name, i) => triple(`http://example.org/company/${i + 1}`, SCHEMA + 'name', { type: 'literal', value: name }))
+);
+
 export const prefixes = {
   rdf: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#',
   rdfs: 'http://www.w3.org/2000/01/rdf-schema#',
